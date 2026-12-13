@@ -10,6 +10,12 @@ ucode-mod-fs
 ucode-mod-uci
 ucode-mod-uloop
 
+# 内存优化、DNS 与代理插件（仅预装空插件，个人配置刷机后本地迁移）
+zram-swap
+dnsproxy
+luci-app-passwall2
+luci-i18n-passwall2-zh-cn
+
 # 常用可选软件包（去掉行首 # 即可在下次构建时打包）
 # luci-app-ttyd
 # luci-i18n-ttyd-zh-cn

@@ -59,7 +59,12 @@ jobs:
         run: |
           # 注释上游已废弃的 video feed，避免 feeds update 报错
           sed -i '/^src-git video /s/^/#/' feeds.conf.default
+          # 添加 PassWall2 官方依赖源与插件源
+          echo "src-git passwall_packages https://github.com/Openwrt-Passwall/openwrt-passwall-packages.git;main" >> feeds.conf.default
+          echo "src-git passwall2 https://github.com/Openwrt-Passwall/openwrt-passwall2.git;main" >> feeds.conf.default
           ./scripts/feeds update -a
+          ./scripts/feeds install -a -f -p passwall_packages
+          ./scripts/feeds install -a -f -p passwall2
           ./scripts/feeds install -a
 
       - name: Configure defconfig and packages

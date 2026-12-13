@@ -117,7 +117,7 @@ jobs:
         working-directory: imagebuilder
         run: |
           if [ -f "../packages.txt" ]; then
-            PKGS=$(tr -d '\r' < ../packages.txt | grep -vE '^\s*(#|$)' | tr '\n' ' ')
+            PKGS=$(tr -d '\r' < ../packages.txt | grep -vE '^\s*(#|$)' | grep -vE 'passwall2' | tr '\n' ' ')
           else
             PKGS="luci luci-i18n-base-zh-cn luci-i18n-firewall-zh-cn luci-i18n-package-manager-zh-cn kmod-gpio-button-hotplug ucode-mod-fs ucode-mod-uci ucode-mod-uloop"
           fi

@@ -4,6 +4,7 @@
 
 - **风扇温控插件**：[`xlucien/gl-mt3600be-fan-control`](https://github.com/xlucien/gl-mt3600be-fan-control)
 - **拨动开关与复位键插件**：[`xlucien/gl-mt3600be-toggle-switch`](https://github.com/xlucien/gl-mt3600be-toggle-switch)
+- **常用基础工具**：`zram-swap`、`dnsproxy`、`luci-app-passwall2`（仅预装空插件，不含个人节点或隐私配置）
 - **开机预设**：时区 `Asia/Shanghai`（CST-8），默认后台管理 IP `192.168.8.1`
 
 ## 工作流说明
