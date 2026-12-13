@@ -1,9 +1,12 @@
 #!/bin/sh
-设置时区为上海（CST-8）
+
+# 设置时区为上海（CST-8）
 uci set system.@system[0].zonename='Asia/Shanghai'
 uci set system.@system[0].timezone='CST-8'
 uci commit system
-如需修改默认后台管理 IP，取消下面两行注释并改成你想要的网段
+
+# 设置默认后台管理 IP 为 192.168.8.1（与 GL.iNet 原厂一致）
 uci set network.lan.ipaddr='192.168.8.1'
 uci commit network
+
 exit 0

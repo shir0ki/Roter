@@ -1,0 +1,144 @@
+name: Build GL-MT3600BE Official OpenWrt (ImageBuilder)
+
+on:
+  workflow_dispatch:
+    inputs:
+      openwrt_version:
+        description: 'OpenWrt 版本 (latest-25.12 / snapshot / 指定版本号如 25.12.6)'
+        required: true
+        default: 'latest-25.12'
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential file gawk git libncurses-dev libssl-dev \
+            python3 rsync swig unzip wget zstd curl
+
+      - name: Resolve OpenWrt ImageBuilder URL
+        id: ver
+        run: |
+          INPUT_VER="${{ github.event.inputs.openwrt_version || 'latest-25.12' }}"
+          if [ "$INPUT_VER" = "snapshot" ]; then
+            VER="snapshot"
+            IB_URL="https://downloads.openwrt.org/snapshots/targets/mediatek/filogic/openwrt-imagebuilder-mediatek-filogic.Linux-x86_64.tar.zst"
+          elif [ "$INPUT_VER" = "latest-25.12" ]; then
+            VER=$(curl -sSL https://downloads.openwrt.org/releases/ | grep -oE '25\.12\.[0-9]+' | sort -V | tail -n 1)
+            if [ -z "$VER" ]; then
+              echo "Failed to resolve latest 25.12 version"
+              exit 1
+            fi
+            IB_URL="https://downloads.openwrt.org/releases/${VER}/targets/mediatek/filogic/openwrt-imagebuilder-${VER}-mediatek-filogic.Linux-x86_64.tar.zst"
+          else
+            VER="$INPUT_VER"
+            IB_URL="https://downloads.openwrt.org/releases/${VER}/targets/mediatek/filogic/openwrt-imagebuilder-${VER}-mediatek-filogic.Linux-x86_64.tar.zst"
+          fi
+          echo "Resolved OpenWrt version: $VER"
+          echo "ImageBuilder URL: $IB_URL"
+          echo "version=$VER" >> "$GITHUB_OUTPUT"
+          echo "url=$IB_URL" >> "$GITHUB_OUTPUT"
+
+      - name: Download OpenWrt ImageBuilder
+        run: |
+          wget -q "${{ steps.ver.outputs.url }}" -O imagebuilder.tar.zst
+          mkdir -p imagebuilder
+          tar --zstd -xf imagebuilder.tar.zst -C imagebuilder --strip-components=1
+          rm -f imagebuilder.tar.zst
+
+      - name: Prepare plugins and custom overlay files
+        run: |
+          git clone --depth=1 https://github.com/xlucien/gl-mt3600be-fan-control.git fan-control
+          git clone --depth=1 https://github.com/xlucien/gl-mt3600be-toggle-switch.git toggle-switch
+
+          mkdir -p imagebuilder/files
+
+          # 1. 上游风扇控制插件
+          cp -a fan-control/root/* imagebuilder/files/
+
+          # 2. 上游拨动开关与复位键插件
+          mkdir -p imagebuilder/files/etc/config \
+                   imagebuilder/files/etc/init.d \
+                   imagebuilder/files/etc/rc.button \
+                   imagebuilder/files/etc/mt3600be-toggle.d \
+                   imagebuilder/files/etc/uci-defaults \
+                   imagebuilder/files/usr/sbin \
+                   imagebuilder/files/usr/libexec \
+                   imagebuilder/files/usr/share/ucode/luci/controller \
+                   imagebuilder/files/usr/share/luci/menu.d \
+                   imagebuilder/files/usr/share/ucode/luci/template
+
+          cp toggle-switch/etc/config/mt3600be-toggle imagebuilder/files/etc/config/
+          cp toggle-switch/etc/init.d/mt3600be-toggle imagebuilder/files/etc/init.d/
+          cp toggle-switch/etc/rc.button/BTN_0 imagebuilder/files/etc/rc.button/
+          cp toggle-switch/etc/uci-defaults/99-toggle-switch imagebuilder/files/etc/uci-defaults/
+          cp toggle-switch/etc/mt3600be-toggle.d/high.example imagebuilder/files/etc/mt3600be-toggle.d/
+          cp toggle-switch/etc/mt3600be-toggle.d/low.example imagebuilder/files/etc/mt3600be-toggle.d/
+          cp toggle-switch/usr/sbin/mt3600be-* imagebuilder/files/usr/sbin/
+          cp toggle-switch/usr/libexec/mt3600be-* imagebuilder/files/usr/libexec/
+          cp toggle-switch/usr/share/ucode/luci/controller/toggle.uc imagebuilder/files/usr/share/ucode/luci/controller/
+          cp toggle-switch/usr/share/luci/menu.d/toggle-switch.json imagebuilder/files/usr/share/luci/menu.d/
+          cp toggle-switch/usr/share/ucode/luci/template/toggle.ut imagebuilder/files/usr/share/ucode/luci/template/
+
+          # 3. 首次开机启用脚本
+          cat > imagebuilder/files/etc/uci-defaults/99-mt3600be-custom-init << 'EOF'
+          #!/bin/sh
+          /etc/init.d/fancontrol enable
+          /etc/init.d/mt3600be-toggle enable
+          [ -e /etc/rc.button/reset.mt3600be-stock ] || cp /etc/rc.button/reset /etc/rc.button/reset.mt3600be-stock
+          cp /usr/libexec/mt3600be-reset-button /etc/rc.button/reset
+          chmod 0755 /etc/rc.button/reset
+          exit 0
+          EOF
+
+          # 4. 叠加仓库中的个人 files/ 目录（覆盖优先级最高）
+          if [ -d "files" ]; then
+            cp -a files/* imagebuilder/files/
+          fi
+
+          sed -i 's/\r$//' imagebuilder/files/etc/uci-defaults/* 2>/dev/null || true
+          chmod +x imagebuilder/files/etc/init.d/* \
+                   imagebuilder/files/etc/rc.button/* \
+                   imagebuilder/files/etc/uci-defaults/* \
+                   imagebuilder/files/usr/sbin/mt3600be-* \
+                   imagebuilder/files/usr/libexec/mt3600be-* 2>/dev/null || true
+
+      - name: Build sysupgrade image
+        working-directory: imagebuilder
+        run: |
+          if [ -f "../packages.txt" ]; then
+            PKGS=$(tr -d '\r' < ../packages.txt | grep -vE '^\s*(#|$)' | tr '\n' ' ')
+          else
+            PKGS="luci luci-i18n-base-zh-cn luci-i18n-firewall-zh-cn luci-i18n-package-manager-zh-cn kmod-gpio-button-hotplug ucode-mod-fs ucode-mod-uci ucode-mod-uloop"
+          fi
+          echo "Selected PACKAGES: $PKGS"
+          make image PROFILE="glinet_gl-mt3600be" PACKAGES="$PKGS" FILES="files"
+
+      - name: Upload firmware artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: GL-MT3600BE-Official-OpenWrt-${{ steps.ver.outputs.version }}
+          path: |
+            imagebuilder/bin/targets/mediatek/filogic/*gl-mt3600be*
+            imagebuilder/bin/targets/mediatek/filogic/sha256sums
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="mt3600be-official-${{ steps.ver.outputs.version }}-${{ github.run_number }}"
+          gh release create "$TAG" \
+            imagebuilder/bin/targets/mediatek/filogic/*gl-mt3600be* \
+            imagebuilder/bin/targets/mediatek/filogic/sha256sums \
+            --title "GL-MT3600BE Official OpenWrt ${{ steps.ver.outputs.version }} (#${{ github.run_number }})" \
+            --notes "自动构建自官方 OpenWrt ${{ steps.ver.outputs.version }}（开源 mt76），已集成 gl-mt3600be-fan-control 与 gl-mt3600be-toggle-switch，默认后台 IP 为 192.168.8.1。"
