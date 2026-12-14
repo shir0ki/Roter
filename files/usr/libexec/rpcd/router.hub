@@ -3,7 +3,7 @@
 
 case "$1" in
 	list)
-		echo '{ "status": {}, "test_dns": {}, "set_dnsproxy": { "enabled": 1, "port": 5453, "upstream": "str" }, "set_fan": { "preset": "str" }, "toggle_passwall2": { "enabled": 1 }, "toggle_portforward": { "enabled": 1 }, "toggle_led": { "enabled": 1 }, "action": { "name": "str" } }'
+		echo '{ "status": {}, "test_dns": {}, "ping_test": { "host": "str" }, "get_logs": {}, "set_dnsproxy": { "enabled": 1, "port": 5453, "upstream": "str" }, "set_fan": { "preset": "str" }, "toggle_passwall2": { "enabled": 1 }, "toggle_portforward": { "enabled": 1 }, "toggle_portforward_id": { "id": "str", "enabled": 1 }, "add_portforward": { "name": "str", "proto": "str", "src_dport": "str", "dest_ip": "str", "dest_port": "str" }, "del_portforward": { "id": "str" }, "toggle_block_client": { "mac": "str", "name": "str", "block": 1 }, "toggle_led": { "enabled": 1 }, "set_auto_reboot": { "enabled": 1, "day": "str", "hour": 4, "minute": 0 }, "set_hostname": { "hostname": "str" }, "action": { "name": "str" }, "reboot": {} }'
 	;;
 	call)
 		case "$2" in
@@ -19,6 +19,9 @@ case "$1" in
 				swap_free=$(awk '/SwapFree:/ {print $2}' /proc/meminfo 2>/dev/null || echo 0)
 				uptime_sec=$(awk '{print int($1)}' /proc/uptime 2>/dev/null || echo 0)
 				load1=$(awk '{print $1}' /proc/loadavg 2>/dev/null || echo "0.00")
+				hostname=$(uci -q get system.@system[0].hostname || echo "GL-MT3600BE")
+				kernel=$(uname -r 2>/dev/null || echo "6.12")
+				fw_desc=$(awk -F"'" '/DISTRIB_DESCRIPTION/ {print $2; exit}' /etc/openwrt_release 2>/dev/null || echo "ImmortalWrt 25.12")
 
 				wan_json=$(ubus call network.interface.wan status 2>/dev/null)
 				wan_up=0
@@ -27,6 +30,10 @@ case "$1" in
 				[ -z "$wan_dev" ] && wan_dev="eth0"
 				wan_ip=$(echo "$wan_json" | awk -F'"' '/"address":/ {print $4; exit}')
 				[ -z "$wan_ip" ] && wan_ip="--"
+				wan_gw=$(echo "$wan_json" | awk -F'"' '/"nexthop":/ {print $4; exit}')
+				[ -z "$wan_gw" ] && wan_gw="--"
+				wan_uptime=$(echo "$wan_json" | awk -F'[:, ]+' '/"uptime":/ {print $3; exit}')
+				[ -z "$wan_uptime" ] && wan_uptime=0
 				wan_rx=$(cat "/sys/class/net/${wan_dev}/statistics/rx_bytes" 2>/dev/null || echo 0)
 				wan_tx=$(cat "/sys/class/net/${wan_dev}/statistics/tx_bytes" 2>/dev/null || echo 0)
 
@@ -59,7 +66,23 @@ case "$1" in
 					pf_enabled=$(uci -q get "firewall.${pf_idx}.enabled" || echo 1)
 				fi
 
+				ar_en=0; ar_min=0; ar_hour=4; ar_day="*"
+				if [ -f /etc/crontabs/root ]; then
+					ar_line=$(grep "ZTE-AUTO-REBOOT" /etc/crontabs/root | head -n 1)
+					if [ -n "$ar_line" ]; then
+						ar_en=1
+						ar_min=$(echo "$ar_line" | awk '{print $1}')
+						ar_hour=$(echo "$ar_line" | awk '{print $2}')
+						ar_day=$(echo "$ar_line" | awk '{print $5}')
+					fi
+				fi
+
+				blocked_macs=$(uci show firewall 2>/dev/null | grep "name='ZTE-BLOCK-" | sed -n "s/.*ZTE-BLOCK-\([^']*\)'.*/\1/p" | tr 'A-Z' 'a-z')
+
 				json_init
+				json_add_string hostname "$hostname"
+				json_add_string kernel "$kernel"
+				json_add_string fw_desc "$fw_desc"
 				json_add_int cpu_temp "$cpu_temp"
 				json_add_int eth_temp "$eth_temp"
 				json_add_int pwm "$pwm"
@@ -73,6 +96,8 @@ case "$1" in
 				json_add_int wan_up "$wan_up"
 				json_add_string wan_dev "$wan_dev"
 				json_add_string wan_ip "$wan_ip"
+				json_add_string wan_gw "$wan_gw"
+				json_add_int wan_uptime "$wan_uptime"
 				json_add_string wan_rx "$wan_rx"
 				json_add_string wan_tx "$wan_tx"
 				json_add_int led_on "$led_on"
@@ -88,6 +113,26 @@ case "$1" in
 				json_add_string fan_manual "$fan_manual"
 				json_add_string pw2_enabled "$pw2_enabled"
 				json_add_string pf_enabled "$pf_enabled"
+				json_add_int ar_enabled "$ar_en"
+				json_add_string ar_day "$ar_day"
+				json_add_int ar_hour "${ar_hour:-4}"
+				json_add_int ar_minute "${ar_min:-0}"
+
+				json_add_array ports
+				for pdev in eth0 eth1; do
+					[ -d "/sys/class/net/${pdev}" ] || continue
+					pcar=$(cat "/sys/class/net/${pdev}/carrier" 2>/dev/null || echo 0)
+					pspd=$(cat "/sys/class/net/${pdev}/speed" 2>/dev/null || echo -1)
+					plabel="LAN 2.5G"
+					[ "$pdev" = "$wan_dev" ] && plabel="WAN 2.5G"
+					json_add_object ""
+					json_add_string dev "$pdev"
+					json_add_string label "$plabel"
+					json_add_int up "${pcar:-0}"
+					json_add_int speed "${pspd:--1}"
+					json_close_object
+				done
+				json_close_array
 
 				json_add_array clients
 				if [ -f /tmp/dhcp.leases ]; then
@@ -96,11 +141,15 @@ case "$1" in
 						[ "$name" = "*" ] && name="未知设备"
 						active=0
 						grep -q "^${ip} .* 0x2 " /proc/net/arp 2>/dev/null && active=1
+						lmac=$(echo "$mac" | tr 'A-Z' 'a-z')
+						is_blk=0
+						echo "$blocked_macs" | grep -qx "$lmac" && is_blk=1
 						json_add_object ""
 						json_add_string name "$name"
 						json_add_string ip "$ip"
 						json_add_string mac "$mac"
 						json_add_int active "$active"
+						json_add_int blocked "$is_blk"
 						json_close_object
 					done < /tmp/dhcp.leases
 				fi
@@ -112,9 +161,9 @@ case "$1" in
 					[ -z "$wout" ] && continue
 					wssid=$(echo "$wout" | awk -F'"' '/ESSID:/ {print $2; exit}')
 					[ -z "$wssid" ] && wssid="未开启"
-					wchan=$(echo "$wout" | awk '/Channel:/ {print $2; exit}')
-					wht=$(echo "$wout" | awk -F'HT Mode: ' '/HT Mode:/ {print $2; exit}')
-					wrate=$(echo "$wout" | awk -F'Bit Rate: ' '/Bit Rate:/ {print $2; exit}')
+					wchan=$(echo "$wout" | sed -n 's/.*Channel: \([^ ]*\).*/\1/p' | head -n 1)
+					wht=$(echo "$wout" | sed -n 's/.*HT Mode: //p' | head -n 1)
+					wrate=$(echo "$wout" | sed -n 's/.*Bit Rate: //p' | head -n 1)
 					wband="2.4GHz"
 					[ "$wdev" = "rai0" ] && wband="5GHz (Wi-Fi 7)"
 					wup=0
@@ -127,6 +176,26 @@ case "$1" in
 					json_add_string htmode "${wht:-NOHT}"
 					json_add_string bitrate "${wrate:-unknown}"
 					json_add_int up "$wup"
+					json_close_object
+				done
+				json_close_array
+
+				json_add_array port_forwards
+				for sec in $(uci show firewall 2>/dev/null | grep '=redirect$' | cut -d'.' -f2 | cut -d'=' -f1); do
+					rname=$(uci -q get "firewall.${sec}.name" || echo "$sec")
+					rproto=$(uci -q get "firewall.${sec}.proto" || echo "tcp udp")
+					rsport=$(uci -q get "firewall.${sec}.src_dport" || echo "")
+					rdip=$(uci -q get "firewall.${sec}.dest_ip" || echo "")
+					rdport=$(uci -q get "firewall.${sec}.dest_port" || echo "$rsport")
+					ren=$(uci -q get "firewall.${sec}.enabled" || echo "1")
+					json_add_object ""
+					json_add_string id "$sec"
+					json_add_string name "$rname"
+					json_add_string proto "$rproto"
+					json_add_string src_dport "$rsport"
+					json_add_string dest_ip "$rdip"
+					json_add_string dest_port "$rdport"
+					json_add_string enabled "$ren"
 					json_close_object
 				done
 				json_close_array
@@ -148,6 +217,25 @@ case "$1" in
 					json_add_boolean ok 0
 					json_add_string error "DNS 解析失败，请检查 DoH 地址或网络"
 				fi
+				json_dump
+			;;
+			ping_test)
+				read -r input
+				json_load "$input"
+				json_get_var host host
+				clean=$(echo "$host" | tr -cd 'a-zA-Z0-9._-')
+				[ -z "$clean" ] && clean="223.5.5.5"
+				out=$(ping -c 3 -W 2 "$clean" 2>&1)
+				json_init
+				json_add_boolean ok 1
+				json_add_string host "$clean"
+				json_add_string output "$out"
+				json_dump
+			;;
+			get_logs)
+				logs=$(logread 2>/dev/null | tail -n 45)
+				json_init
+				json_add_string logs "$logs"
 				json_dump
 			;;
 			set_dnsproxy)
@@ -200,23 +288,11 @@ case "$1" in
 				json_load "$input"
 				json_get_var preset preset
 				case "$preset" in
-					auto)
-						uci set fancontrol.main.mode='auto'
-					;;
-					auto_curve)
-						uci set fancontrol.main.mode='auto_curve'
-					;;
-					quiet)
-						uci set fancontrol.main.mode='manual'
-						uci set fancontrol.main.manual_speed='64'
-					;;
-					cool)
-						uci set fancontrol.main.mode='manual'
-						uci set fancontrol.main.manual_speed='204'
-					;;
-					*)
-						uci set fancontrol.main.mode='auto'
-					;;
+					auto) uci set fancontrol.main.mode='auto' ;;
+					auto_curve) uci set fancontrol.main.mode='auto_curve' ;;
+					quiet) uci set fancontrol.main.mode='manual'; uci set fancontrol.main.manual_speed='64' ;;
+					cool) uci set fancontrol.main.mode='manual'; uci set fancontrol.main.manual_speed='204' ;;
+					*) uci set fancontrol.main.mode='auto' ;;
 				esac
 				uci commit fancontrol
 				/etc/init.d/fancontrol restart >/dev/null 2>&1
@@ -231,7 +307,7 @@ case "$1" in
 				if [ "$enabled" = "1" ] && [ ! -x /usr/bin/xray ]; then
 					json_init
 					json_add_boolean ok 0
-					json_add_string error "尚未安装 /usr/bin/xray，请先在 PassWall2 -> 组件更新 中下载 Xray 后再开启"
+					json_add_string error "尚未安装 /usr/bin/xray，无法开启"
 					json_dump
 					exit 0
 				fi
@@ -256,6 +332,88 @@ case "$1" in
 				json_add_boolean ok 1
 				json_dump
 			;;
+			toggle_portforward_id)
+				read -r input
+				json_load "$input"
+				json_get_var id id
+				json_get_var enabled enabled
+				if [ -n "$id" ]; then
+					uci set "firewall.${id}.enabled=${enabled:-0}"
+					uci commit firewall
+					/etc/init.d/firewall reload >/dev/null 2>&1
+				fi
+				json_init
+				json_add_boolean ok 1
+				json_dump
+			;;
+			add_portforward)
+				read -r input
+				json_load "$input"
+				json_get_var name name
+				json_get_var proto proto
+				json_get_var src_dport src_dport
+				json_get_var dest_ip dest_ip
+				json_get_var dest_port dest_port
+				[ -z "$name" ] && name="PF-${src_dport}"
+				[ -z "$proto" ] && proto="tcp udp"
+				[ -z "$dest_port" ] && dest_port="$src_dport"
+				uci add firewall redirect >/dev/null
+				uci set firewall.@redirect[-1].name="$name"
+				uci set firewall.@redirect[-1].src='wan'
+				uci set firewall.@redirect[-1].dest='lan'
+				uci set firewall.@redirect[-1].proto="$proto"
+				uci set firewall.@redirect[-1].src_dport="$src_dport"
+				uci set firewall.@redirect[-1].dest_ip="$dest_ip"
+				uci set firewall.@redirect[-1].dest_port="$dest_port"
+				uci set firewall.@redirect[-1].enabled='1'
+				uci commit firewall
+				/etc/init.d/firewall reload >/dev/null 2>&1
+				json_init
+				json_add_boolean ok 1
+				json_dump
+			;;
+			del_portforward)
+				read -r input
+				json_load "$input"
+				json_get_var id id
+				if [ -n "$id" ]; then
+					uci -q delete "firewall.${id}"
+					uci commit firewall
+					/etc/init.d/firewall reload >/dev/null 2>&1
+				fi
+				json_init
+				json_add_boolean ok 1
+				json_dump
+			;;
+			toggle_block_client)
+				read -r input
+				json_load "$input"
+				json_get_var mac mac
+				json_get_var block block
+				lmac=$(echo "$mac" | tr 'A-Z' 'a-z')
+				rname="ZTE-BLOCK-${lmac}"
+				existing=$(uci show firewall 2>/dev/null | grep "name='${rname}'" | cut -d'.' -f2)
+				if [ "$block" = "1" ]; then
+					if [ -z "$existing" ] && [ -n "$lmac" ]; then
+						uci add firewall rule >/dev/null
+						uci set firewall.@rule[-1].name="$rname"
+						uci set firewall.@rule[-1].src='lan'
+						uci set firewall.@rule[-1].dest='wan'
+						uci add_list firewall.@rule[-1].src_mac="$lmac"
+						uci set firewall.@rule[-1].target='REJECT'
+						uci set firewall.@rule[-1].enabled='1'
+					fi
+				else
+					for s in $existing; do
+						uci -q delete "firewall.${s}"
+					done
+				fi
+				uci commit firewall
+				/etc/init.d/firewall reload >/dev/null 2>&1
+				json_init
+				json_add_boolean ok 1
+				json_dump
+			;;
 			toggle_led)
 				read -r input
 				json_load "$input"
@@ -268,6 +426,40 @@ case "$1" in
 					echo 0 > /sys/class/leds/blue:status/brightness 2>/dev/null || true
 					echo none > /sys/class/leds/white:status/trigger 2>/dev/null || true
 					echo 0 > /sys/class/leds/white:status/brightness 2>/dev/null || true
+				fi
+				json_init
+				json_add_boolean ok 1
+				json_dump
+			;;
+			set_auto_reboot)
+				read -r input
+				json_load "$input"
+				json_get_var enabled enabled
+				json_get_var day day
+				json_get_var hour hour
+				json_get_var minute minute
+				mkdir -p /etc/crontabs
+				touch /etc/crontabs/root
+				sed -i '/ZTE-AUTO-REBOOT/d' /etc/crontabs/root
+				if [ "$enabled" = "1" ]; then
+					[ -z "$day" ] && day="*"
+					echo "${minute:-0} ${hour:-4} * * ${day} sleep 70 && touch /etc/banner && reboot # ZTE-AUTO-REBOOT" >> /etc/crontabs/root
+				fi
+				/etc/init.d/cron enable >/dev/null 2>&1
+				/etc/init.d/cron restart >/dev/null 2>&1
+				json_init
+				json_add_boolean ok 1
+				json_dump
+			;;
+			set_hostname)
+				read -r input
+				json_load "$input"
+				json_get_var hostname hostname
+				clean=$(echo "$hostname" | tr -cd 'a-zA-Z0-9._-')
+				if [ -n "$clean" ]; then
+					uci set system.@system[0].hostname="$clean"
+					uci commit system
+					/etc/init.d/system reload >/dev/null 2>&1
 				fi
 				json_init
 				json_add_boolean ok 1
@@ -290,6 +482,12 @@ case "$1" in
 						/etc/init.d/firewall reload >/dev/null 2>&1
 					;;
 				esac
+				json_init
+				json_add_boolean ok 1
+				json_dump
+			;;
+			reboot)
+				(sleep 1 && reboot) >/dev/null 2>&1 &
 				json_init
 				json_add_boolean ok 1
 				json_dump

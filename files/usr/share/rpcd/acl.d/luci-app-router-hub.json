@@ -1,14 +1,28 @@
 {
 	"luci-app-router-hub": {
-		"description": "Grant access to MT3600BE Quick Control Hub",
+		"description": "Grant access to MT3600BE ZTE-style Control Center",
 		"read": {
 			"ubus": {
-				"router.hub": [ "status", "test_dns" ]
+				"router.hub": [ "status", "test_dns", "ping_test", "get_logs" ]
 			}
 		},
 		"write": {
 			"ubus": {
-				"router.hub": [ "set_dnsproxy", "set_fan", "toggle_passwall2", "toggle_portforward", "toggle_led", "action" ]
+				"router.hub": [
+					"set_dnsproxy",
+					"set_fan",
+					"toggle_passwall2",
+					"toggle_portforward",
+					"add_portforward",
+					"del_portforward",
+					"toggle_portforward_id",
+					"toggle_block_client",
+					"toggle_led",
+					"set_auto_reboot",
+					"set_hostname",
+					"action",
+					"reboot"
+				]
 			}
 		}
 	}
