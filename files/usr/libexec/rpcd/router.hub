@@ -105,6 +105,31 @@ case "$1" in
 					done < /tmp/dhcp.leases
 				fi
 				json_close_array
+
+				json_add_array wifi
+				for wdev in rai0 ra0; do
+					wout=$(iwinfo "$wdev" info 2>/dev/null)
+					[ -z "$wout" ] && continue
+					wssid=$(echo "$wout" | awk -F'"' '/ESSID:/ {print $2; exit}')
+					[ -z "$wssid" ] && wssid="未开启"
+					wchan=$(echo "$wout" | awk '/Channel:/ {print $2; exit}')
+					wht=$(echo "$wout" | awk -F'HT Mode: ' '/HT Mode:/ {print $2; exit}')
+					wrate=$(echo "$wout" | awk -F'Bit Rate: ' '/Bit Rate:/ {print $2; exit}')
+					wband="2.4GHz"
+					[ "$wdev" = "rai0" ] && wband="5GHz (Wi-Fi 7)"
+					wup=0
+					[ -n "$wchan" ] && [ "$wchan" != "unknown" ] && wup=1
+					json_add_object ""
+					json_add_string dev "$wdev"
+					json_add_string band "$wband"
+					json_add_string ssid "$wssid"
+					json_add_string channel "${wchan:-unknown}"
+					json_add_string htmode "${wht:-NOHT}"
+					json_add_string bitrate "${wrate:-unknown}"
+					json_add_int up "$wup"
+					json_close_object
+				done
+				json_close_array
 				json_dump
 			;;
 			test_dns)

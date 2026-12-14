@@ -522,7 +522,9 @@ return view.extend({
 						elBrandSub
 					])
 				]),
-				E('div', { 'class': 'zte-tabs' }, navTabs)
+				E('div', { 'class': 'zte-tabs' }, navTabs.concat([
+					E('a', { 'class': 'zte-tab', 'style': 'text-decoration:none;border-color:var(--zte-blue);color:var(--zte-blue);opacity:1;', 'href': '/zte/' }, '独立中兴全屏版 ↗')
+				]))
 			]),
 			panels.home,
 			panels.clients,

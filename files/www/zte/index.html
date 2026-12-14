@@ -1,0 +1,657 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GL-MT3600BE · 路由器管理中心</title>
+<style>
+:root {
+  --bg: #f3f6fb;
+  --sidebar: #ffffff;
+  --card: #ffffff;
+  --border: #e5ebf3;
+  --text: #182230;
+  --muted: #667085;
+  --blue: #1677ff;
+  --blue-dark: #0958d9;
+  --blue-soft: #eef5ff;
+  --green: #16a34a;
+  --green-soft: #ecfdf3;
+  --red: #ef4444;
+  --red-soft: #fef2f2;
+  --shadow: 0 6px 20px rgba(15, 23, 42, 0.05);
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+  min-height: 100vh;
+}
+/* Login View */
+#login-view {
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: linear-gradient(135deg, #e8f2ff 0%, #f5f8fd 55%, #edf6ff 100%);
+}
+.login-box {
+  width: 100%;
+  max-width: 400px;
+  background: #fff;
+  border-radius: 20px;
+  padding: 36px 32px;
+  box-shadow: 0 18px 45px rgba(22, 119, 255, 0.10);
+  border: 1px solid #e6eef9;
+}
+.login-logo {
+  width: 52px; height: 52px; border-radius: 16px;
+  background: linear-gradient(135deg, #1677ff, #38bdf8);
+  color: #fff; font-weight: 800; font-size: 18px;
+  display: flex; align-items: center; justify-content: center;
+  margin: 0 auto 14px;
+}
+.login-title { text-align: center; font-size: 20px; font-weight: 700; margin: 0 0 6px; }
+.login-sub { text-align: center; font-size: 13px; color: var(--muted); margin-bottom: 24px; }
+.field { margin-bottom: 14px; }
+.field label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 6px; font-weight: 600; }
+.input {
+  width: 100%; padding: 11px 14px; border-radius: 10px;
+  border: 1px solid var(--border); background: #f9fbfe;
+  font-size: 14px; color: var(--text); outline: none; transition: .15s;
+}
+.input:focus { border-color: var(--blue); background: #fff; box-shadow: 0 0 0 3px rgba(22,119,255,0.12); }
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  padding: 10px 18px; border-radius: 10px; border: 1px solid var(--border);
+  background: #fff; color: var(--text); font-size: 13px; font-weight: 600;
+  cursor: pointer; transition: .15s; text-decoration: none;
+}
+.btn:hover { border-color: var(--blue); color: var(--blue); }
+.btn-pri { background: linear-gradient(135deg, #1677ff, #2563eb); border-color: transparent; color: #fff; }
+.btn-pri:hover { opacity: .92; color: #fff; }
+.btn-act { background: var(--blue-soft); border-color: var(--blue); color: var(--blue); }
+.btn-full { width: 100%; padding: 12px; font-size: 15px; }
+.err-msg { color: var(--red); font-size: 13px; text-align: center; margin-top: 10px; min-height: 18px; }
+
+/* Main App Layout */
+#app-view { display: none; min-height: 100vh; }
+.shell { display: flex; min-height: 100vh; }
+.sidebar {
+  width: 236px; background: var(--sidebar); border-right: 1px solid var(--border);
+  display: flex; flex-direction: column; padding: 20px 14px; position: fixed; inset: 0 auto 0 0; z-index: 20;
+}
+.brand { display: flex; align-items: center; gap: 11px; padding: 4px 8px 20px; border-bottom: 1px solid var(--border); margin-bottom: 14px; }
+.brand-ico {
+  width: 38px; height: 38px; border-radius: 12px;
+  background: linear-gradient(135deg, #1677ff, #38bdf8);
+  color: #fff; font-weight: 800; font-size: 13px;
+  display: flex; align-items: center; justify-content: center; flex-shrink: 0;
+}
+.brand-name { font-size: 15px; font-weight: 700; }
+.brand-tag { font-size: 11px; color: var(--muted); margin-top: 2px; }
+.nav-list { display: flex; flex-direction: column; gap: 4px; flex: 1; }
+.nav-item {
+  display: flex; align-items: center; gap: 10px; padding: 11px 14px;
+  border-radius: 11px; border: none; background: transparent; color: #344054;
+  font-size: 14px; font-weight: 600; cursor: pointer; text-align: left; transition: .15s;
+}
+.nav-item:hover { background: #f4f7fb; color: var(--blue); }
+.nav-item.active { background: var(--blue-soft); color: var(--blue); }
+.side-foot { border-top: 1px solid var(--border); padding-top: 12px; display: flex; flex-direction: column; gap: 8px; }
+.main { flex: 1; margin-left: 236px; padding: 24px 28px 40px; max-width: 1280px; }
+.topbar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; margin-bottom: 20px; }
+.page-title { font-size: 20px; font-weight: 700; margin: 0; }
+.page-sub { font-size: 13px; color: var(--muted); margin-top: 2px; }
+
+/* Panels & Cards */
+.panel { display: none; flex-direction: column; gap: 18px; }
+.panel.active { display: flex; }
+.card { background: var(--card); border: 1px solid var(--border); border-radius: 16px; padding: 20px 22px; box-shadow: var(--shadow); }
+.card-hd { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 14px; }
+.card-title { font-size: 15px; font-weight: 700; margin: 0; }
+
+/* ZTE Hero Topology */
+.hero {
+  background: linear-gradient(135deg, #1677ff 0%, #2b8aff 55%, #38bdf8 100%);
+  color: #fff; border-radius: 20px; padding: 26px 24px;
+  box-shadow: 0 14px 32px rgba(22, 119, 255, 0.22);
+}
+.topo { display: grid; grid-template-columns: 1fr auto 1.15fr auto 1fr; align-items: center; gap: 14px; }
+.tnode {
+  background: rgba(255,255,255,0.16); backdrop-filter: blur(8px);
+  border: 1px solid rgba(255,255,255,0.28); border-radius: 16px;
+  padding: 18px 14px; text-align: center; cursor: pointer; transition: .18s;
+}
+.tnode:hover { background: rgba(255,255,255,0.24); transform: translateY(-2px); }
+.tnode-ico { font-size: 30px; margin-bottom: 6px; }
+.tnode-name { font-size: 15px; font-weight: 700; }
+.tnode-meta { font-size: 12px; opacity: .9; margin-top: 4px; }
+.tline { display: flex; flex-direction: column; align-items: center; gap: 5px; min-width: 96px; }
+.tdash { width: 100%; height: 2px; background: repeating-linear-gradient(90deg, rgba(255,255,255,0.9) 0 6px, transparent 6px 12px); }
+.tspeed { font-size: 12px; font-weight: 700; white-space: nowrap; }
+
+.grid-4 { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px; }
+.grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 16px; }
+.tile {
+  background: var(--card); border: 1px solid var(--border); border-radius: 15px;
+  padding: 16px 18px; box-shadow: var(--shadow);
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+}
+.tile-title { font-size: 14px; font-weight: 700; }
+.tile-sub { font-size: 12px; color: var(--muted); margin-top: 3px; }
+.switch {
+  position: relative; width: 46px; height: 26px; border-radius: 999px; border: none;
+  background: #d0d7e2; cursor: pointer; transition: .2s; flex-shrink: 0;
+}
+.switch::after {
+  content: ""; position: absolute; top: 3px; left: 3px; width: 20px; height: 20px;
+  border-radius: 50%; background: #fff; box-shadow: 0 2px 4px rgba(0,0,0,0.15); transition: .2s;
+}
+.switch.on { background: var(--blue); }
+.switch.on::after { left: 23px; }
+.pill { display: inline-flex; align-items: center; padding: 3px 10px; border-radius: 999px; font-size: 12px; font-weight: 600; }
+.pill-ok { background: var(--green-soft); color: var(--green); }
+.pill-off { background: var(--red-soft); color: var(--red); }
+.pill-blue { background: var(--blue-soft); color: var(--blue); }
+.seg { display: flex; flex-wrap: wrap; gap: 8px; }
+.bar-bg { width: 100%; height: 9px; border-radius: 999px; background: #e9eff7; overflow: hidden; margin-top: 6px; }
+.bar-fg { height: 100%; border-radius: 999px; background: linear-gradient(90deg, #1677ff, #38bdf8); transition: width .3s; }
+.client-row {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  padding: 13px 16px; border-radius: 12px; border: 1px solid var(--border); background: #fafcff;
+}
+.metric-box { padding: 14px 16px; border-radius: 12px; background: #f8fafd; border: 1px solid var(--border); }
+.metric-val { font-size: 22px; font-weight: 800; color: var(--text); margin-top: 4px; }
+.toast {
+  position: fixed; top: 20px; right: 20px; z-index: 99; padding: 11px 18px;
+  border-radius: 12px; background: #182230; color: #fff; font-size: 13px; font-weight: 600;
+  box-shadow: 0 10px 25px rgba(0,0,0,0.18); display: none;
+}
+
+@media (max-width: 860px) {
+  .sidebar { position: fixed; inset: auto 0 0 0; width: 100%; height: 62px; flex-direction: row; padding: 6px 8px; border-right: none; border-top: 1px solid var(--border); }
+  .brand, .side-foot { display: none; }
+  .nav-list { flex-direction: row; justify-content: space-around; align-items: center; }
+  .nav-item { flex-direction: column; gap: 2px; padding: 6px 8px; font-size: 11px; }
+  .main { margin-left: 0; padding: 16px 14px 80px; }
+  .topo { grid-template-columns: 1fr; }
+  .tline { display: none; }
+}
+</style>
+</head>
+<body>
+
+<div id="toast" class="toast"></div>
+
+<div id="login-view">
+  <div class="login-box">
+    <div class="login-logo">WRT</div>
+    <h1 class="login-title">GL-MT3600BE 路由中心</h1>
+    <div class="login-sub">中兴风格简洁控制台 · Wi-Fi 7 闭源驱动版</div>
+    <form id="login-form">
+      <div class="field">
+        <label>管理员账号</label>
+        <input id="login-user" class="input" value="root" autocomplete="username">
+      </div>
+      <div class="field">
+        <label>管理密码</label>
+        <input id="login-pass" class="input" type="password" placeholder="请输入路由器 root 密码" autocomplete="current-password" autofocus>
+      </div>
+      <button class="btn btn-pri btn-full" type="submit">登 录</button>
+      <div id="login-err" class="err-msg"></div>
+    </form>
+    <div style="text-align:center;margin-top:16px;">
+      <a href="/cgi-bin/luci" style="font-size:12px;color:var(--muted);text-decoration:none;">直接进入高级后台 (Vantage LuCI) →</a>
+    </div>
+  </div>
+</div>
+
+<div id="app-view">
+  <div class="shell">
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="brand-ico">WRT</div>
+        <div>
+          <div class="brand-name">GL-MT3600BE</div>
+          <div class="brand-tag">Wi-Fi 7 · 路由中心</div>
+        </div>
+      </div>
+      <nav class="nav-list">
+        <button class="nav-item active" data-tab="home"><span>🏠</span><span>网络状态</span></button>
+        <button class="nav-item" data-tab="clients"><span>📱</span><span>终端管理</span></button>
+        <button class="nav-item" data-tab="wifi"><span>📡</span><span>Wi-Fi 概览</span></button>
+        <button class="nav-item" data-tab="dns"><span>🛡️</span><span>DNS 与代理</span></button>
+        <button class="nav-item" data-tab="sys"><span>⚙️</span><span>散热与设置</span></button>
+      </nav>
+      <div class="side-foot">
+        <a class="btn" href="/cgi-bin/luci" target="_blank">🔧 高级设置 (Vantage)</a>
+        <button class="btn" id="btn-logout">退出登录</button>
+      </div>
+    </aside>
+
+    <main class="main">
+      <div class="topbar">
+        <div>
+          <h2 class="page-title" id="page-title">网络状态</h2>
+          <div class="page-sub" id="uptime-text">正在读取路由器状态...</div>
+        </div>
+        <div class="seg">
+          <button class="btn" id="btn-refresh">立即刷新</button>
+          <a class="btn" href="/cgi-bin/luci">Vantage 高级后台 ↗</a>
+        </div>
+      </div>
+
+      <!-- Home -->
+      <section class="panel active" id="panel-home">
+        <div class="hero">
+          <div class="topo">
+            <div class="tnode" data-jump="dns">
+              <div class="tnode-ico">🌐</div>
+              <div class="tnode-name" id="wan-status">互联网检测中</div>
+              <div class="tnode-meta" id="wan-ip">WAN IP: --</div>
+            </div>
+            <div class="tline">
+              <div class="tspeed" id="rx-speed">↓ 0 KB/s</div>
+              <div class="tdash"></div>
+              <div class="tspeed" id="tx-speed">↑ 0 KB/s</div>
+            </div>
+            <div class="tnode" data-jump="sys">
+              <div class="tnode-ico">📡</div>
+              <div class="tnode-name">GL-MT3600BE</div>
+              <div class="tnode-meta" id="router-meta">CPU -- ℃ · 风扇 -- RPM</div>
+            </div>
+            <div class="tline">
+              <div class="tspeed">2.5G / Wi-Fi 7</div>
+              <div class="tdash"></div>
+              <div class="tspeed" style="opacity:.85;">192.168.8.1</div>
+            </div>
+            <div class="tnode" data-jump="clients">
+              <div class="tnode-ico">📱</div>
+              <div class="tnode-name" id="client-cnt">-- 台活跃终端</div>
+              <div class="tnode-meta" id="client-sub">点击查看终端列表</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="grid-4">
+          <div class="tile">
+            <div><div class="tile-title">DoH 加密解析</div><div class="tile-sub" id="dns-tile-sub">--</div></div>
+            <button class="switch" id="sw-dns"></button>
+          </div>
+          <div class="tile">
+            <div><div class="tile-title">PassWall2 代理</div><div class="tile-sub" id="pw2-tile-sub">--</div></div>
+            <button class="switch" id="sw-pw2"></button>
+          </div>
+          <div class="tile">
+            <div><div class="tile-title">端口转发 16873</div><div class="tile-sub">→ 192.168.8.120</div></div>
+            <button class="switch" id="sw-pf"></button>
+          </div>
+          <div class="tile">
+            <div><div class="tile-title">机身指示灯</div><div class="tile-sub" id="led-tile-sub">--</div></div>
+            <button class="switch" id="sw-led"></button>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-hd">
+            <h3 class="card-title">风扇温控模式</h3>
+            <span class="pill pill-blue" id="fan-badge">默认 70℃ 以下完全停转</span>
+          </div>
+          <div class="seg" id="fan-seg-home"></div>
+        </div>
+      </section>
+
+      <!-- Clients -->
+      <section class="panel" id="panel-clients">
+        <div class="card">
+          <div class="card-hd">
+            <h3 class="card-title">已连接终端管理</h3>
+            <span class="pill pill-blue" id="clients-total">0 台</span>
+          </div>
+          <div class="field"><input id="client-search" class="input" placeholder="搜索设备名、IP 或 MAC 地址..."></div>
+          <div id="client-list" style="display:flex;flex-direction:column;gap:10px;"></div>
+        </div>
+      </section>
+
+      <!-- Wi-Fi (Read-only safe) -->
+      <section class="panel" id="panel-wifi">
+        <div class="card">
+          <div class="card-hd">
+            <h3 class="card-title">无线网络状态（只读安全视图）</h3>
+            <a class="btn" href="/cgi-bin/luci/admin/network/mtwifi_cfg" target="_blank">前往高级无线设置 ↗</a>
+          </div>
+          <div class="grid-2" id="wifi-cards"></div>
+        </div>
+      </section>
+
+      <!-- DNS & Proxy -->
+      <section class="panel" id="panel-dns">
+        <div class="grid-2">
+          <div class="card">
+            <div class="card-hd">
+              <h3 class="card-title">DNSProxy (DoH) 加密解析</h3>
+              <span class="pill" id="dns-pill">--</span>
+            </div>
+            <div class="field">
+              <label>DoH / DoT 上游地址</label>
+              <input id="dns-upstream" class="input" type="text">
+            </div>
+            <div class="field">
+              <label>本地监听端口（默认 5453，已禁用 53 防止 DHCP 冲突）</label>
+              <input id="dns-port" class="input" type="number" value="5453">
+            </div>
+            <div class="seg">
+              <button class="btn btn-pri" id="btn-save-dns">保存并生效</button>
+              <button class="btn" id="btn-test-dns">测试解析</button>
+              <button class="btn" id="btn-flush-dns">清空缓存</button>
+            </div>
+            <div id="dns-test-out" style="margin-top:12px;font-size:13px;color:var(--muted);"></div>
+          </div>
+
+          <div class="card">
+            <div class="card-hd">
+              <h3 class="card-title">PassWall2 代理控制</h3>
+              <span class="pill" id="pw2-pill">--</span>
+            </div>
+            <div id="pw2-note" style="font-size:13px;color:var(--muted);margin-bottom:16px;">--</div>
+            <div class="seg">
+              <button class="btn btn-pri" id="btn-pw2-toggle">切换 PassWall2 开关</button>
+              <a class="btn" href="/cgi-bin/luci/admin/services/passwall2" target="_blank">打开 PassWall2 完整设置 ↗</a>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- System & Cooling -->
+      <section class="panel" id="panel-sys">
+        <div class="grid-2">
+          <div class="card">
+            <div class="card-hd"><h3 class="card-title">温度与风扇实时监控</h3></div>
+            <div class="grid-2" style="grid-template-columns:1fr 1fr;gap:12px;margin-bottom:14px;">
+              <div class="metric-box"><div class="tile-sub">CPU 温度</div><div class="metric-val" id="m-cpu">--</div></div>
+              <div class="metric-box"><div class="tile-sub">2.5G 网口温度</div><div class="metric-val" id="m-eth">--</div></div>
+              <div class="metric-box"><div class="tile-sub">风扇转速</div><div class="metric-val" id="m-rpm">--</div></div>
+              <div class="metric-box"><div class="tile-sub">PWM 占空比</div><div class="metric-val" id="m-pwm">--</div></div>
+            </div>
+            <div class="seg" id="fan-seg-sys"></div>
+          </div>
+
+          <div class="card">
+            <div class="card-hd"><h3 class="card-title">内存与系统维护</h3></div>
+            <div style="margin-bottom:14px;">
+              <div class="tile-sub" id="mem-text">物理内存：--</div>
+              <div class="bar-bg"><div class="bar-fg" id="mem-bar" style="width:0%"></div></div>
+            </div>
+            <div style="margin-bottom:18px;">
+              <div class="tile-sub" id="swap-text">ZRAM 交换区：--</div>
+              <div class="bar-bg"><div class="bar-fg" id="swap-bar" style="width:0%"></div></div>
+            </div>
+            <div class="seg">
+              <button class="btn" id="btn-drop-cache">一键释放页缓存</button>
+              <button class="btn" id="btn-reload-fw">重载防火墙</button>
+              <a class="btn" href="/cgi-bin/luci/admin/system/startup" target="_blank">开机启动项 ↗</a>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+</div>
+
+<script>
+(function() {
+  var sid = localStorage.getItem('zte_ubus_sid') || '';
+  var rpcId = 1;
+  var curSt = null;
+  var prevRx = 0, prevTx = 0, prevTs = 0;
+  var pollTimer = null;
+  var fanPresets = [['auto','自动停转 (70℃)'], ['auto_curve','线性温控'], ['quiet','静音 25%'], ['cool','强冷 80%']];
+  var titles = { home: '网络状态', clients: '终端管理', wifi: 'Wi-Fi 概览', dns: 'DNS 与代理', sys: '散热与设置' };
+
+  function $(id) { return document.getElementById(id); }
+  function toast(msg) {
+    var t = $('toast'); t.textContent = msg; t.style.display = 'block';
+    clearTimeout(t._tm); t._tm = setTimeout(function() { t.style.display = 'none'; }, 2600);
+  }
+  function fmtUptime(s) {
+    s = Number(s || 0);
+    var d = Math.floor(s/86400), h = Math.floor((s%86400)/3600), m = Math.floor((s%3600)/60);
+    if (d > 0) return d + '天 ' + h + '小时 ' + m + '分';
+    if (h > 0) return h + '小时 ' + m + '分';
+    return m + '分钟';
+  }
+  function fmtRate(b) {
+    if (!b || b < 0) return '0 KB/s';
+    return b >= 1048576 ? (b/1048576).toFixed(2) + ' MB/s' : (b/1024).toFixed(1) + ' KB/s';
+  }
+  function guessIcon(n) {
+    n = (n || '').toLowerCase();
+    if (/iphone|oneplus|oppo|honor|hana|pixel|xiaomi|redmi/.test(n)) return '📱';
+    if (/ipad|pad|tablet/.test(n)) return '📟';
+    if (/desktop|win|mac|pc|laptop/.test(n)) return '💻';
+    return '🔌';
+  }
+
+  function ubus(obj, method, params) {
+    return fetch('/ubus', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ jsonrpc: '2.0', id: rpcId++, method: 'call', params: [sid || '00000000000000000000000000000000', obj, method, params || {}] })
+    }).then(function(r) { return r.json(); }).then(function(j) {
+      if (j.error && j.error.code === -32002) { showLogin(); throw new Error('AUTH'); }
+      if (!j.result || j.result[0] !== 0) {
+        if (j.result && j.result[0] === 6) { showLogin(); throw new Error('AUTH'); }
+        throw new Error('RPC_ERR');
+      }
+      return j.result[1] || {};
+    });
+  }
+
+  function showLogin() {
+    clearInterval(pollTimer);
+    localStorage.removeItem('zte_ubus_sid');
+    sid = '';
+    $('app-view').style.display = 'none';
+    $('login-view').style.display = 'flex';
+  }
+
+  function showApp() {
+    $('login-view').style.display = 'none';
+    $('app-view').style.display = 'block';
+    refresh();
+    clearInterval(pollTimer);
+    pollTimer = setInterval(refresh, 3000);
+  }
+
+  function switchTab(id) {
+    document.querySelectorAll('.nav-item').forEach(function(b) { b.classList.toggle('active', b.dataset.tab === id); });
+    document.querySelectorAll('.panel').forEach(function(p) { p.classList.toggle('active', p.id === 'panel-' + id); });
+    $('page-title').textContent = titles[id] || '网络状态';
+  }
+
+  document.querySelectorAll('.nav-item').forEach(function(b) {
+    b.addEventListener('click', function() { switchTab(b.dataset.tab); });
+  });
+  document.querySelectorAll('.tnode[data-jump]').forEach(function(n) {
+    n.addEventListener('click', function() { switchTab(n.dataset.jump); });
+  });
+
+  function buildFanSeg(containerId) {
+    var box = $(containerId); box.innerHTML = '';
+    fanPresets.forEach(function(p) {
+      var btn = document.createElement('button');
+      btn.className = 'btn'; btn.dataset.fan = p[0]; btn.textContent = p[1];
+      btn.addEventListener('click', function() {
+        ubus('router.hub', 'set_fan', { preset: p[0] }).then(function() { toast('风扇已切换：' + p[1]); refresh(); });
+      });
+      box.appendChild(btn);
+    });
+  }
+  buildFanSeg('fan-seg-home');
+  buildFanSeg('fan-seg-sys');
+
+  function renderClients(list) {
+    var q = ($('client-search').value || '').trim().toLowerCase();
+    var arr = (list || []).slice().sort(function(a, b) { return (b.active || 0) - (a.active || 0); });
+    var box = $('client-list'); box.innerHTML = '';
+    var shown = 0;
+    arr.forEach(function(c) {
+      var hay = ((c.name||'') + ' ' + (c.ip||'') + ' ' + (c.mac||'')).toLowerCase();
+      if (q && hay.indexOf(q) < 0) return;
+      shown++;
+      var row = document.createElement('div'); row.className = 'client-row';
+      row.innerHTML = '<div style="display:flex;align-items:center;gap:12px;"><span style="font-size:24px;">' + guessIcon(c.name) + '</span><div><div style="font-weight:700;font-size:14px;">' + (c.name || '未知设备') + '</div><div style="font-size:12px;color:var(--muted);font-family:monospace;">' + c.ip + ' · ' + c.mac + '</div></div></div><span class="pill ' + (c.active ? 'pill-ok' : 'pill-off') + '">' + (c.active ? '在线活跃' : 'DHCP租约') + '</span>';
+      box.appendChild(row);
+    });
+    $('clients-total').textContent = shown + ' 台';
+  }
+  $('client-search').addEventListener('input', function() { if (curSt) renderClients(curSt.clients); });
+
+  function renderWifi(list) {
+    var box = $('wifi-cards'); box.innerHTML = '';
+    (list || []).forEach(function(w) {
+      var c = document.createElement('div'); c.className = 'metric-box';
+      c.innerHTML = '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;"><strong>' + w.band + '</strong><span class="pill ' + (w.up ? 'pill-ok' : 'pill-off') + '">' + (w.up ? '已开启' : '未启用') + '</span></div>'
+        + '<div style="font-size:18px;font-weight:800;margin-bottom:6px;">' + w.ssid + '</div>'
+        + '<div class="tile-sub">接口: ' + w.dev + ' · 信道: ' + w.channel + ' · 频宽: ' + w.htmode + '</div>'
+        + '<div class="tile-sub">当前速率: ' + w.bitrate + '</div>';
+      box.appendChild(c);
+    });
+  }
+
+  function applyState(s) {
+    var now = Date.now(), rx = Number(s.wan_rx || 0), tx = Number(s.wan_tx || 0);
+    if (prevTs > 0 && now > prevTs && rx >= prevRx && tx >= prevTx) {
+      var dt = (now - prevTs) / 1000;
+      $('rx-speed').textContent = '↓ ' + fmtRate((rx - prevRx) / dt);
+      $('tx-speed').textContent = '↑ ' + fmtRate((tx - prevTx) / dt);
+    }
+    prevRx = rx; prevTx = tx; prevTs = now;
+    curSt = s;
+
+    $('uptime-text').textContent = '已稳定运行 ' + fmtUptime(s.uptime) + ' · 系统负载 ' + s.load1;
+    $('wan-status').textContent = s.wan_up ? '互联网已连接' : '互联网未连接';
+    $('wan-ip').textContent = 'WAN IP: ' + (s.wan_ip || '--');
+
+    var cpuC = (Number(s.cpu_temp) / 1000).toFixed(1);
+    var ethC = (Number(s.eth_temp) / 1000).toFixed(1);
+    $('router-meta').textContent = 'CPU ' + cpuC + '℃ · 风扇 ' + s.rpm + ' RPM';
+
+    var clients = s.clients || [];
+    var actCnt = clients.filter(function(c) { return c.active; }).length;
+    $('client-cnt').textContent = actCnt + ' 台活跃终端';
+    $('client-sub').textContent = '共 ' + clients.length + ' 条租约 · 点击管理';
+
+    $('sw-dns').classList.toggle('on', s.dnsproxy_enabled === '1');
+    $('dns-tile-sub').textContent = s.dnsproxy_running ? ('DoH :' + s.dnsproxy_port) : '已停止';
+    $('sw-pw2').classList.toggle('on', s.pw2_enabled === '1');
+    $('pw2-tile-sub').textContent = s.pw2_enabled === '1' ? '运行中' : (s.xray_exists ? '已关闭 · Xray 就绪' : '缺少 Xray');
+    $('sw-pf').classList.toggle('on', s.pf_enabled === '1');
+    $('sw-led').classList.toggle('on', !!s.led_on);
+    $('led-tile-sub').textContent = s.led_on ? '蓝灯常亮' : '夜间已熄灯';
+
+    var activeFan = s.fan_mode === 'manual' ? (Number(s.fan_manual) >= 150 ? 'cool' : 'quiet') : s.fan_mode;
+    document.querySelectorAll('[data-fan]').forEach(function(b) { b.classList.toggle('btn-act', b.dataset.fan === activeFan); });
+    $('fan-badge').textContent = '当前: ' + s.fan_mode + ' · ' + s.rpm + ' RPM';
+
+    $('dns-pill').className = 'pill ' + (s.dnsproxy_running ? 'pill-ok' : 'pill-off');
+    $('dns-pill').textContent = s.dnsproxy_running ? ('运行中 :' + s.dnsproxy_port) : '已停止';
+    if (document.activeElement !== $('dns-upstream')) $('dns-upstream').value = s.dnsproxy_upstream || '';
+    if (document.activeElement !== $('dns-port')) $('dns-port').value = s.dnsproxy_port || '5453';
+
+    $('pw2-pill').className = 'pill ' + (s.pw2_enabled === '1' ? 'pill-ok' : 'pill-off');
+    $('pw2-pill').textContent = s.pw2_enabled === '1' ? '已开启' : '已关闭';
+    $('pw2-note').textContent = s.xray_exists ? 'Xray 核心已就绪（已启用 64MiB 内存保护与 nftables 转发）。' : '未检测到 /usr/bin/xray。';
+
+    $('m-cpu').textContent = cpuC + ' ℃';
+    $('m-eth').textContent = ethC + ' ℃';
+    $('m-rpm').textContent = s.rpm + ' RPM';
+    $('m-pwm').textContent = Math.round(Number(s.pwm) * 100 / 255) + ' %';
+
+    var mt = Math.round(Number(s.mem_total)/1024), mu = Math.max(0, mt - Math.round(Number(s.mem_avail)/1024));
+    var mp = mt ? Math.min(100, Math.round(mu*100/mt)) : 0;
+    $('mem-text').textContent = '物理内存：' + mu + ' MB / ' + mt + ' MB (' + mp + '%)';
+    $('mem-bar').style.width = mp + '%';
+
+    var st = Math.round(Number(s.swap_total)/1024), su = Math.max(0, st - Math.round(Number(s.swap_free)/1024));
+    var sp = st ? Math.min(100, Math.round(su*100/st)) : 0;
+    $('swap-text').textContent = 'ZRAM 交换区：' + su + ' MB / ' + st + ' MB (' + sp + '%)';
+    $('swap-bar').style.width = sp + '%';
+
+    renderClients(clients);
+    renderWifi(s.wifi);
+  }
+
+  function refresh() {
+    return ubus('router.hub', 'status').then(applyState).catch(function() {});
+  }
+
+  $('login-form').addEventListener('submit', function(e) {
+    e.preventDefault();
+    $('login-err').textContent = '';
+    ubus('session', 'login', { username: $('login-user').value.trim(), password: $('login-pass').value })
+      .then(function(res) {
+        if (!res.ubus_rpc_session) throw new Error('FAIL');
+        sid = res.ubus_rpc_session;
+        localStorage.setItem('zte_ubus_sid', sid);
+        $('login-pass').value = '';
+        showApp();
+      }).catch(function() {
+        $('login-err').textContent = '账号或密码错误，请重试';
+      });
+  });
+
+  $('btn-logout').addEventListener('click', showLogin);
+  $('btn-refresh').addEventListener('click', function() { refresh().then(function() { toast('状态已刷新'); }); });
+
+  $('sw-dns').addEventListener('click', function() {
+    var next = curSt && curSt.dnsproxy_enabled === '1' ? 0 : 1;
+    ubus('router.hub', 'set_dnsproxy', { enabled: next, port: Number($('dns-port').value)||5453, upstream: $('dns-upstream').value.trim() })
+      .then(function(r) { toast(r.ok === false ? r.error : (next ? 'DNSProxy 已开启' : 'DNSProxy 已关闭')); refresh(); });
+  });
+  $('sw-pw2').addEventListener('click', function() {
+    var next = curSt && curSt.pw2_enabled === '1' ? 0 : 1;
+    ubus('router.hub', 'toggle_passwall2', { enabled: next })
+      .then(function(r) { toast(r.ok === false ? r.error : (next ? 'PassWall2 已开启' : 'PassWall2 已关闭')); refresh(); });
+  });
+  $('btn-pw2-toggle').addEventListener('click', function() { $('sw-pw2').click(); });
+  $('sw-pf').addEventListener('click', function() {
+    var next = curSt && curSt.pf_enabled === '1' ? 0 : 1;
+    ubus('router.hub', 'toggle_portforward', { enabled: next }).then(function() { toast(next ? '端口转发已开启' : '端口转发已关闭'); refresh(); });
+  });
+  $('sw-led').addEventListener('click', function() {
+    var next = curSt && curSt.led_on ? 0 : 1;
+    ubus('router.hub', 'toggle_led', { enabled: next }).then(function() { toast(next ? '蓝灯已开启' : '夜间模式：指示灯已熄灭'); refresh(); });
+  });
+  $('btn-save-dns').addEventListener('click', function() {
+    var en = curSt && curSt.dnsproxy_enabled === '1' ? 1 : 0;
+    ubus('router.hub', 'set_dnsproxy', { enabled: en, port: Number($('dns-port').value)||5453, upstream: $('dns-upstream').value.trim() })
+      .then(function(r) { toast(r.ok === false ? r.error : 'DNSProxy 配置已保存生效'); refresh(); });
+  });
+  $('btn-test-dns').addEventListener('click', function() {
+    $('dns-test-out').textContent = '正在测试解析 baidu.com ...';
+    ubus('router.hub', 'test_dns').then(function(r) {
+      $('dns-test-out').textContent = r.ok ? ('解析成功（' + r.ms + ' ms）：' + r.ips) : (r.error || '解析失败');
+    });
+  });
+  $('btn-flush-dns').addEventListener('click', function() {
+    ubus('router.hub', 'action', { name: 'flush_dns' }).then(function() { toast('DNS 缓存已清空'); });
+  });
+  $('btn-drop-cache').addEventListener('click', function() {
+    ubus('router.hub', 'action', { name: 'drop_caches' }).then(function() { toast('系统页缓存已释放'); refresh(); });
+  });
+  $('btn-reload-fw').addEventListener('click', function() {
+    ubus('router.hub', 'action', { name: 'reload_firewall' }).then(function() { toast('防火墙已重载'); });
+  });
+
+  if (sid) {
+    ubus('router.hub', 'status').then(function(s) { showApp(); applyState(s); }).catch(showLogin);
+  }
+})();
+</script>
+</body>
+</html>
