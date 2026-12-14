@@ -112,7 +112,9 @@ jobs:
                    imagebuilder/files/etc/rc.button/* \
                    imagebuilder/files/etc/uci-defaults/* \
                    imagebuilder/files/usr/sbin/mt3600be-* \
-                   imagebuilder/files/usr/libexec/mt3600be-* 2>/dev/null || true
+                   imagebuilder/files/usr/libexec/mt3600be-* \
+                   imagebuilder/files/usr/libexec/fancontrol* \
+                   imagebuilder/files/usr/libexec/rpcd/* 2>/dev/null || true
 
       - name: Build sysupgrade image
         working-directory: imagebuilder

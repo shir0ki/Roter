@@ -135,7 +135,9 @@ jobs:
                    openwrt/files/etc/rc.button/* \
                    openwrt/files/etc/uci-defaults/* \
                    openwrt/files/usr/sbin/mt3600be-* \
-                   openwrt/files/usr/libexec/mt3600be-* 2>/dev/null || true
+                   openwrt/files/usr/libexec/mt3600be-* \
+                   openwrt/files/usr/libexec/fancontrol* \
+                   openwrt/files/usr/libexec/rpcd/* 2>/dev/null || true
 
       - name: Download package sources
         working-directory: openwrt
