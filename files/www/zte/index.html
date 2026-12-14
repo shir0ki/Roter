@@ -408,8 +408,20 @@ button, input, select { font-family: inherit; }
           </div>
           <div class="spane" id="sub-cli-qos">
             <div class="card">
-              <div class="card-hd"><h3 class="card-title">单终端上下行限速 (EQoS)</h3><span class="pill pill-warn">UI 已就位 · 待接通表单</span></div>
-              <div class="setting-row"><div><div style="font-weight:700;">启用硬件辅助终端限速</div><div class="sub">按内网 IP 限制最大下载 / 上传速率，防止单台设备占满宽带。</div></div><a class="btn btn-pri btn-sm" href="/cgi-bin/luci/admin/network/eqos" target="_blank">打开 EQoS ↗</a></div>
+              <div class="card-hd"><h3 class="card-title">单终端上下行限速 (EQoS)</h3><button class="switch" id="sw-eqos"></button></div>
+              <div style="display:grid;grid-template-columns:1fr 1fr auto;gap:10px;align-items:end;margin-bottom:16px;">
+                <div class="field" style="margin:0;"><label>宽带总下行 (Mbps)</label><input id="eq-dl" class="input" type="number" value="100"></div>
+                <div class="field" style="margin:0;"><label>宽带总上行 (Mbps)</label><input id="eq-ul" class="input" type="number" value="20"></div>
+                <button class="btn btn-pri" id="btn-save-eqos">保存总带宽</button>
+              </div>
+              <div id="eqos-list" style="display:flex;flex-direction:column;gap:10px;margin-bottom:14px;"></div>
+              <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:8px;padding-top:12px;border-top:1px solid var(--border);">
+                <input id="eqd-ip" class="input" placeholder="设备 IP (192.168.8.x)">
+                <input id="eqd-dl" class="input" type="number" placeholder="下行限速 Mbps">
+                <input id="eqd-ul" class="input" type="number" placeholder="上行限速 Mbps">
+                <input id="eqd-cmt" class="input" placeholder="备注">
+                <button class="btn btn-pri" id="btn-add-eqd">添加限速</button>
+              </div>
             </div>
           </div>
           <div class="spane" id="sub-cli-parent">
@@ -458,9 +470,37 @@ button, input, select { font-family: inherit; }
           </div>
           <div class="spane active" id="sub-wifi-basic">
             <div class="card">
-              <div class="card-hd"><h3 class="card-title">无线网络概览</h3><a class="btn btn-pri btn-sm" href="/cgi-bin/luci/admin/network/mtwifi_cfg" target="_blank">修改 SSID / 密码 ↗</a></div>
-              <div class="grid-2" id="wifi-cards" style="margin-bottom:14px;"></div>
-              <div class="setting-row"><div><div style="font-weight:700;">双频合一 (2.4G / 5G 优选)</div><div class="sub">关闭后 2.4G 与 5G 独立显示，推荐保持当前 5G 专属高速连接。</div></div><button class="switch" onclick="toast('为防断网，无线配置请在 MTK WiFi 页调整')"></button></div>
+              <div class="card-hd"><h3 class="card-title">实时无线状态</h3><a class="btn btn-sm" href="/cgi-bin/luci/admin/network/mtwifi_cfg" target="_blank">MTK 高级无线页 ↗</a></div>
+              <div class="grid-2" id="wifi-cards"></div>
+            </div>
+            <div class="grid-2">
+              <div class="card">
+                <div class="card-hd"><h3 class="card-title">5GHz (Wi-Fi 7) 设置</h3><button class="switch" id="sw-w5"></button></div>
+                <div class="field"><label>Wi-Fi 名称 (SSID)</label><input id="w5-ssid" class="input"></div>
+                <div class="field"><label>Wi-Fi 密码（留空表示保持原密码不变）</label><input id="w5-key" class="input" type="password" placeholder="不修改请留空"></div>
+                <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
+                  <div class="field"><label>加密方式</label><select id="w5-enc" class="select"><option value="sae-mixed">WPA2/WPA3 混合</option><option value="sae">WPA3-SAE</option><option value="psk2">WPA2-PSK</option><option value="none">不加密</option></select></div>
+                  <div class="field"><label>信道</label><select id="w5-ch" class="select"><option value="auto">自动</option><option value="36">36</option><option value="44">44</option><option value="52">52</option><option value="56">56</option><option value="149">149</option><option value="157">157</option><option value="161">161</option></select></div>
+                  <div class="field"><label>频宽</label><select id="w5-ht" class="select"><option value="EHT160">160MHz (Wi-Fi 7)</option><option value="EHT80">80MHz (Wi-Fi 7)</option><option value="HE160">160MHz (Wi-Fi 6)</option><option value="HE80">80MHz (Wi-Fi 6)</option></select></div>
+                  <div class="field"><label>发射功率</label><select id="w5-pwr" class="select"><option value="100">穿墙 (100%)</option><option value="65">标准 (65%)</option><option value="30">节能 (30%)</option></select></div>
+                </div>
+                <div class="setting-row" style="padding:8px 0 14px;"><span class="sub">隐藏 5GHz 网络名称</span><button class="switch" id="sw-w5-hid"></button></div>
+                <button class="btn btn-pri" id="btn-save-w5">保存 5GHz 设置</button>
+              </div>
+
+              <div class="card">
+                <div class="card-hd"><h3 class="card-title">2.4GHz 设置</h3><button class="switch" id="sw-w2"></button></div>
+                <div class="field"><label>Wi-Fi 名称 (SSID)</label><input id="w2-ssid" class="input"></div>
+                <div class="field"><label>Wi-Fi 密码（留空表示保持原密码不变）</label><input id="w2-key" class="input" type="password" placeholder="不修改请留空"></div>
+                <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
+                  <div class="field"><label>加密方式</label><select id="w2-enc" class="select"><option value="sae-mixed">WPA2/WPA3 混合</option><option value="psk2">WPA2-PSK</option><option value="none">不加密</option></select></div>
+                  <div class="field"><label>信道</label><select id="w2-ch" class="select"><option value="auto">自动</option><option value="1">1</option><option value="6">6</option><option value="11">11</option></select></div>
+                  <div class="field"><label>频宽</label><select id="w2-ht" class="select"><option value="EHT40">40MHz (Wi-Fi 7)</option><option value="EHT20">20MHz (Wi-Fi 7)</option><option value="HE40">40MHz (Wi-Fi 6)</option><option value="HE20">20MHz (Wi-Fi 6)</option></select></div>
+                  <div class="field"><label>发射功率</label><select id="w2-pwr" class="select"><option value="100">穿墙 (100%)</option><option value="65">标准 (65%)</option><option value="30">节能 (30%)</option></select></div>
+                </div>
+                <div class="setting-row" style="padding:8px 0 14px;"><span class="sub">隐藏 2.4GHz 网络名称</span><button class="switch" id="sw-w2-hid"></button></div>
+                <button class="btn btn-pri" id="btn-save-w2">保存 2.4GHz 设置</button>
+              </div>
             </div>
           </div>
           <div class="spane" id="sub-wifi-7">
@@ -517,24 +557,43 @@ button, input, select { font-family: inherit; }
           <div class="spane active" id="sub-net-wan">
             <div class="card">
               <div class="card-hd"><h3 class="card-title">外网连接信息</h3><span class="pill" id="wan-pill">--</span></div>
-              <div class="kv-grid" style="margin-bottom:16px;">
+              <div class="kv-grid">
                 <div class="kv"><div class="sub">WAN IP</div><div class="kv-val" id="n-wan-ip">--</div></div>
                 <div class="kv"><div class="sub">默认网关</div><div class="kv-val" id="n-wan-gw">--</div></div>
                 <div class="kv"><div class="sub">在线时长</div><div class="kv-val" id="n-wan-up">--</div></div>
                 <div class="kv"><div class="sub">累计下行 / 上行</div><div class="kv-val" id="n-wan-bytes">--</div></div>
               </div>
-              <a class="btn" href="/cgi-bin/luci/admin/network/network" target="_blank">修改拨号 / MTU / 接口设置 ↗</a>
+            </div>
+            <div class="card">
+              <div class="card-hd"><h3 class="card-title">上网方式设置 (WAN)</h3><span class="sub">修改并保存后将重新连接外网</span></div>
+              <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">
+                <div class="field"><label>上网方式</label><select id="wan-proto" class="select"><option value="dhcp">自动获取 IP (DHCP)</option><option value="pppoe">宽带拨号 (PPPoE)</option><option value="static">静态 IP</option></select></div>
+                <div class="field"><label>MTU (留空默认)</label><input id="wan-mtu" class="input" placeholder="如 1492 / 1500"></div>
+              </div>
+              <div id="wan-pppoe-box" style="display:none;grid-template-columns:1fr 1fr;gap:12px;">
+                <div class="field"><label>宽带账号</label><input id="wan-user" class="input"></div>
+                <div class="field"><label>宽带密码（留空不改）</label><input id="wan-pass" class="input" type="password"></div>
+              </div>
+              <div id="wan-static-box" style="display:none;grid-template-columns:1fr 1fr;gap:12px;">
+                <div class="field"><label>静态 IP 地址</label><input id="wan-ip" class="input"></div>
+                <div class="field"><label>子网掩码</label><input id="wan-mask" class="input" value="255.255.255.0"></div>
+                <div class="field"><label>默认网关</label><input id="wan-gw" class="input"></div>
+                <div class="field"><label>自定义 DNS</label><input id="wan-dns" class="input" placeholder="如 223.5.5.5"></div>
+              </div>
+              <button class="btn btn-pri" id="btn-save-wan">保存上网方式</button>
             </div>
           </div>
           <div class="spane" id="sub-net-lan">
             <div class="card">
               <div class="card-hd"><h3 class="card-title">局域网 (LAN) 与 DHCP 服务器</h3><span class="pill pill-ok">运行中</span></div>
-              <div class="kv-grid" style="margin-bottom:16px;">
-                <div class="kv"><div class="sub">管理后台 IP</div><div class="kv-val">192.168.8.1</div></div>
-                <div class="kv"><div class="sub">子网掩码</div><div class="kv-val">255.255.255.0</div></div>
-                <div class="kv"><div class="sub">DHCP 服务</div><div class="kv-val">dnsmasq (:67)</div></div>
+              <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;">
+                <div class="field"><label>路由器管理 IP</label><input id="lan-ip" class="input" value="192.168.8.1"></div>
+                <div class="field"><label>子网掩码</label><input id="lan-mask" class="input" value="255.255.255.0"></div>
+                <div class="field"><label>DHCP 起始地址偏移</label><input id="lan-start" class="input" type="number" value="100"></div>
+                <div class="field"><label>最大分配数量</label><input id="lan-limit" class="input" type="number" value="150"></div>
+                <div class="field"><label>租期</label><input id="lan-lease" class="input" value="12h"></div>
               </div>
-              <a class="btn" href="/cgi-bin/luci/admin/network/dhcp" target="_blank">修改 DHCP 地址池与租期 ↗</a>
+              <button class="btn btn-pri" id="btn-save-lan">保存局域网设置</button>
             </div>
           </div>
           <div class="spane" id="sub-net-port">
@@ -552,8 +611,10 @@ button, input, select { font-family: inherit; }
           </div>
           <div class="spane" id="sub-net-ipv6">
             <div class="card">
-              <div class="card-hd"><h3 class="card-title">IPv6 开关与模式</h3><span class="pill pill-blue">LAN 已关闭 RA/DHCPv6 · 过滤 AAAA</span></div>
-              <div class="setting-row"><div><div style="font-weight:700;">内网 IPv6 分配与解析</div><div class="sub">已按你的偏好关闭内网 IPv6 广播并过滤 AAAA 记录。</div></div><a class="btn btn-sm" href="/cgi-bin/luci/admin/network/network" target="_blank">高级设置 ↗</a></div>
+              <div class="card-hd"><h3 class="card-title">IPv6 开关与解析控制</h3><span class="pill pill-blue">零断网热重载</span></div>
+              <div class="setting-row"><div><div style="font-weight:700;">启用内网 IPv6 分配 (RA / DHCPv6)</div><div class="sub">关闭后局域网设备仅使用 IPv4。</div></div><button class="switch" id="sw-ipv6"></button></div>
+              <div class="setting-row"><div><div style="font-weight:700;">过滤 AAAA (IPv6 DNS) 记录</div><div class="sub">无公网 IPv6 时开启可避免部分网站解析卡顿。</div></div><button class="switch" id="sw-aaaa"></button></div>
+              <div style="margin-top:12px;"><button class="btn btn-pri" id="btn-save-ipv6">保存 IPv6 设置</button></div>
             </div>
           </div>
           <div class="spane" id="sub-net-iptv">
@@ -831,7 +892,74 @@ button, input, select { font-family: inherit; }
   }
 
   function showLogin() { clearInterval(pollTimer); localStorage.removeItem('zte_ubus_sid'); sid = ''; $('app-view').style.display = 'none'; $('login-view').style.display = 'flex'; }
-  function showApp() { $('login-view').style.display = 'none'; $('app-view').style.display = 'block'; refresh(); clearInterval(pollTimer); pollTimer = setInterval(refresh, 2500); }
+  function showApp() { $('login-view').style.display = 'none'; $('app-view').style.display = 'block'; refresh(); loadFullConfig(); clearInterval(pollTimer); pollTimer = setInterval(refresh, 2500); }
+
+  function syncWanFields() {
+    var p = $('wan-proto').value;
+    $('wan-pppoe-box').style.display = p === 'pppoe' ? 'grid' : 'none';
+    $('wan-static-box').style.display = p === 'static' ? 'grid' : 'none';
+  }
+  $('wan-proto').addEventListener('change', syncWanFields);
+
+  function renderEqosDevices(list) {
+    var box = $('eqos-list'); if (!box) return; box.innerHTML = '';
+    if (!list || !list.length) { box.innerHTML = '<div class="sub">暂无单设备限速规则</div>'; return; }
+    list.forEach(function(d) {
+      var row = document.createElement('div'); row.className = 'list-row';
+      row.innerHTML = '<div><div style="font-weight:700;">' + (d.comment || d.ip) + ' <span class="pill pill-blue">' + d.ip + '</span></div><div class="sub">下行限速 ' + d.download + ' Mbps · 上行限速 ' + d.upload + ' Mbps</div></div>';
+      var del = document.createElement('button'); del.className = 'btn btn-sm btn-danger'; del.textContent = '删除';
+      del.addEventListener('click', function() { ubus('router.hub', 'del_eqos_dev', { id: d.id }).then(function() { toast('已删除限速规则'); loadFullConfig(); }); });
+      row.appendChild(del); box.appendChild(row);
+    });
+  }
+
+  function loadFullConfig() {
+    ubus('router.hub', 'get_config').then(function(c) {
+      if (c.wan) {
+        $('wan-proto').value = c.wan.proto || 'dhcp';
+        $('wan-user').value = c.wan.username || '';
+        $('wan-ip').value = c.wan.ipaddr || '';
+        $('wan-mask').value = c.wan.netmask || '255.255.255.0';
+        $('wan-gw').value = c.wan.gateway || '';
+        $('wan-dns').value = c.wan.dns || '';
+        $('wan-mtu').value = c.wan.mtu || '';
+        syncWanFields();
+      }
+      if (c.lan) {
+        $('lan-ip').value = c.lan.ipaddr || '192.168.8.1';
+        $('lan-mask').value = c.lan.netmask || '255.255.255.0';
+        $('lan-start').value = c.lan.start || '100';
+        $('lan-limit').value = c.lan.limit || '150';
+        $('lan-lease').value = c.lan.leasetime || '12h';
+        $('sw-ipv6').classList.toggle('on', !!c.lan.ipv6_enabled);
+        $('sw-aaaa').classList.toggle('on', c.lan.filter_aaaa === '1');
+      }
+      if (c.wifi_5g) {
+        $('sw-w5').classList.toggle('on', !!c.wifi_5g.enabled);
+        $('w5-ssid').value = c.wifi_5g.ssid || '';
+        $('w5-enc').value = c.wifi_5g.encryption || 'sae-mixed';
+        $('w5-ch').value = c.wifi_5g.channel || 'auto';
+        $('w5-ht').value = c.wifi_5g.htmode || 'EHT160';
+        $('w5-pwr').value = c.wifi_5g.txpower || '100';
+        $('sw-w5-hid').classList.toggle('on', c.wifi_5g.hidden === '1');
+      }
+      if (c.wifi_2g) {
+        $('sw-w2').classList.toggle('on', !!c.wifi_2g.enabled);
+        $('w2-ssid').value = c.wifi_2g.ssid || '';
+        $('w2-enc').value = c.wifi_2g.encryption || 'sae-mixed';
+        $('w2-ch').value = c.wifi_2g.channel || 'auto';
+        $('w2-ht').value = c.wifi_2g.htmode || 'EHT40';
+        $('w2-pwr').value = c.wifi_2g.txpower || '100';
+        $('sw-w2-hid').classList.toggle('on', c.wifi_2g.hidden === '1');
+      }
+      if (c.eqos) {
+        $('sw-eqos').classList.toggle('on', c.eqos.enabled === '1');
+        $('eq-dl').value = c.eqos.download || '100';
+        $('eq-ul').value = c.eqos.upload || '20';
+        renderEqosDevices(c.eqos.devices);
+      }
+    }).catch(function() {});
+  }
 
   function activateSub(panelEl, subId) {
     if (!panelEl || !subId) return;
@@ -1166,6 +1294,52 @@ button, input, select { font-family: inherit; }
     });
   });
   $('btn-load-svc').addEventListener('click', loadServices);
+  ['sw-w5','sw-w5-hid','sw-w2','sw-w2-hid','sw-ipv6','sw-aaaa','sw-eqos'].forEach(function(id) {
+    $(id).addEventListener('click', function() { $(id).classList.toggle('on'); });
+  });
+  $('btn-save-wan').addEventListener('click', function() {
+    askModal('保存上网方式', '保存 WAN 设置后会重新连接外网（约中断 3–10 秒），确定应用吗？', function() {
+      ubus('router.hub', 'set_wan', {
+        proto: $('wan-proto').value, username: $('wan-user').value.trim(), password: $('wan-pass').value,
+        ipaddr: $('wan-ip').value.trim(), netmask: $('wan-mask').value.trim(), gateway: $('wan-gw').value.trim(),
+        dns: $('wan-dns').value.trim(), mtu: $('wan-mtu').value.trim()
+      }).then(function() { toast('WAN 设置已保存，正在重连外网...'); $('wan-pass').value=''; });
+    });
+  });
+  $('btn-save-lan').addEventListener('click', function() {
+    askModal('保存局域网设置', '修改 LAN / DHCP 设置会重载网络（如修改了管理 IP 需用新 IP 访问），确定保存吗？', function() {
+      ubus('router.hub', 'set_lan', {
+        ipaddr: $('lan-ip').value.trim(), netmask: $('lan-mask').value.trim(),
+        start: $('lan-start').value.trim(), limit: $('lan-limit').value.trim(), leasetime: $('lan-lease').value.trim()
+      }).then(function() { toast('局域网设置已保存并重载'); });
+    });
+  });
+  $('btn-save-ipv6').addEventListener('click', function() {
+    ubus('router.hub', 'set_ipv6', { enabled: $('sw-ipv6').classList.contains('on') ? 1 : 0, filter_aaaa: $('sw-aaaa').classList.contains('on') ? 1 : 0 })
+      .then(function() { toast('IPv6 设置已生效'); loadFullConfig(); });
+  });
+  function saveWifi(band) {
+    var p = band === '2g' ? 'w2' : 'w5';
+    askModal('保存 ' + (band === '2g' ? '2.4GHz' : '5GHz') + ' 无线设置', '保存后会重载无线模块，Wi-Fi 设备将短暂重连约 10 秒，确定应用吗？', function() {
+      ubus('router.hub', 'set_wifi', {
+        band: band, enabled: $('sw-' + p).classList.contains('on') ? 1 : 0,
+        ssid: $(p + '-ssid').value.trim(), key: $(p + '-key').value,
+        encryption: $(p + '-enc').value, hidden: $('sw-' + p + '-hid').classList.contains('on') ? 1 : 0,
+        channel: $(p + '-ch').value, htmode: $(p + '-ht').value, txpower: $(p + '-pwr').value
+      }).then(function() { toast('无线配置已保存，正在重载 Wi-Fi...'); $(p + '-key').value=''; setTimeout(refresh, 4000); });
+    });
+  }
+  $('btn-save-w5').addEventListener('click', function() { saveWifi('5g'); });
+  $('btn-save-w2').addEventListener('click', function() { saveWifi('2g'); });
+  $('btn-save-eqos').addEventListener('click', function() {
+    ubus('router.hub', 'set_eqos', { enabled: $('sw-eqos').classList.contains('on') ? 1 : 0, download: $('eq-dl').value.trim(), upload: $('eq-ul').value.trim() })
+      .then(function() { toast('EQoS 总带宽配置已生效'); loadFullConfig(); });
+  });
+  $('btn-add-eqd').addEventListener('click', function() {
+    var ip = $('eqd-ip').value.trim(); if (!ip) { toast('请填写设备 IP'); return; }
+    ubus('router.hub', 'add_eqos_dev', { ip: ip, download: $('eqd-dl').value.trim() || '10', upload: $('eqd-ul').value.trim() || '5', comment: $('eqd-cmt').value.trim() })
+      .then(function() { toast('单设备限速规则已添加'); $('eqd-ip').value=''; $('eqd-dl').value=''; $('eqd-ul').value=''; $('eqd-cmt').value=''; loadFullConfig(); });
+  });
 
   if (sid) { ubus('router.hub', 'status').then(function(s) { showApp(); applyState(s); }).catch(showLogin); }
 })();

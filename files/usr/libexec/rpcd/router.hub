@@ -3,7 +3,7 @@
 
 case "$1" in
 	list)
-		echo '{ "status": {}, "test_dns": {}, "ping_test": { "host": "str" }, "get_logs": {}, "get_arp": {}, "get_routes": {}, "get_services": {}, "set_dnsproxy": { "enabled": 1, "port": 5453, "upstream": "str" }, "set_fan": { "preset": "str" }, "toggle_passwall2": { "enabled": 1 }, "toggle_portforward": { "enabled": 1 }, "toggle_portforward_id": { "id": "str", "enabled": 1 }, "add_portforward": { "name": "str", "proto": "str", "src_dport": "str", "dest_ip": "str", "dest_port": "str" }, "del_portforward": { "id": "str" }, "toggle_block_client": { "mac": "str", "name": "str", "block": 1 }, "add_static_lease": { "name": "str", "mac": "str", "ip": "str" }, "del_static_lease": { "id": "str" }, "add_parent_rule": { "name": "str", "mac": "str", "start_time": "str", "stop_time": "str", "weekdays": "str" }, "del_parent_rule": { "id": "str" }, "set_dmz": { "enabled": 1, "dest_ip": "str" }, "toggle_upnp": { "enabled": 1 }, "wake_lan": { "mac": "str" }, "toggle_led": { "enabled": 1 }, "set_auto_reboot": { "enabled": 1, "day": "str", "hour": 4, "minute": 0 }, "set_hostname": { "hostname": "str" }, "set_password": { "password": "str" }, "control_service": { "name": "str", "op": "str" }, "action": { "name": "str" }, "reboot": {} }'
+		echo '{ "status": {}, "get_config": {}, "test_dns": {}, "ping_test": { "host": "str" }, "get_logs": {}, "get_arp": {}, "get_routes": {}, "get_services": {}, "set_wan": { "proto": "str", "username": "str", "password": "str", "ipaddr": "str", "netmask": "str", "gateway": "str", "dns": "str", "mtu": "str" }, "set_lan": { "ipaddr": "str", "netmask": "str", "start": "str", "limit": "str", "leasetime": "str" }, "set_ipv6": { "enabled": 1, "filter_aaaa": 1 }, "set_wifi": { "band": "str", "enabled": 1, "ssid": "str", "key": "str", "encryption": "str", "hidden": 0, "channel": "str", "htmode": "str", "txpower": "str" }, "set_eqos": { "enabled": 1, "download": "str", "upload": "str" }, "add_eqos_dev": { "ip": "str", "download": "str", "upload": "str", "comment": "str" }, "del_eqos_dev": { "id": "str" }, "set_dnsproxy": { "enabled": 1, "port": 5453, "upstream": "str" }, "set_fan": { "preset": "str" }, "toggle_passwall2": { "enabled": 1 }, "toggle_portforward": { "enabled": 1 }, "toggle_portforward_id": { "id": "str", "enabled": 1 }, "add_portforward": { "name": "str", "proto": "str", "src_dport": "str", "dest_ip": "str", "dest_port": "str" }, "del_portforward": { "id": "str" }, "toggle_block_client": { "mac": "str", "name": "str", "block": 1 }, "add_static_lease": { "name": "str", "mac": "str", "ip": "str" }, "del_static_lease": { "id": "str" }, "add_parent_rule": { "name": "str", "mac": "str", "start_time": "str", "stop_time": "str", "weekdays": "str" }, "del_parent_rule": { "id": "str" }, "set_dmz": { "enabled": 1, "dest_ip": "str" }, "toggle_upnp": { "enabled": 1 }, "wake_lan": { "mac": "str" }, "toggle_led": { "enabled": 1 }, "set_auto_reboot": { "enabled": 1, "day": "str", "hour": 4, "minute": 0 }, "set_hostname": { "hostname": "str" }, "set_password": { "password": "str" }, "control_service": { "name": "str", "op": "str" }, "action": { "name": "str" }, "reboot": {} }'
 	;;
 	call)
 		case "$2" in
@@ -214,6 +214,193 @@ case "$1" in
 				done
 				json_close_array
 				json_dump
+			;;
+			get_config)
+				json_init
+				json_add_object wan
+				json_add_string proto "$(uci -q get network.wan.proto || echo dhcp)"
+				json_add_string username "$(uci -q get network.wan.username || echo '')"
+				json_add_string ipaddr "$(uci -q get network.wan.ipaddr || echo '')"
+				json_add_string netmask "$(uci -q get network.wan.netmask || echo '255.255.255.0')"
+				json_add_string gateway "$(uci -q get network.wan.gateway || echo '')"
+				json_add_string dns "$(uci -q get network.wan.dns || echo '')"
+				json_add_string mtu "$(uci -q get network.wan.mtu || echo '')"
+				json_close_object
+
+				json_add_object lan
+				json_add_string ipaddr "$(uci -q get network.lan.ipaddr || echo '192.168.8.1')"
+				json_add_string netmask "$(uci -q get network.lan.netmask || echo '255.255.255.0')"
+				json_add_string start "$(uci -q get dhcp.lan.start || echo '100')"
+				json_add_string limit "$(uci -q get dhcp.lan.limit || echo '150')"
+				json_add_string leasetime "$(uci -q get dhcp.lan.leasetime || echo '12h')"
+				ra_val=$(uci -q get dhcp.lan.ra || echo disabled)
+				v6_en=0; [ "$ra_val" != "disabled" ] && v6_en=1
+				json_add_int ipv6_enabled "$v6_en"
+				json_add_string filter_aaaa "$(uci -q get dhcp.@dnsmasq[0].filter_aaaa || echo 1)"
+				json_close_object
+
+				json_add_object wifi_5g
+				d5=$(uci -q get wireless.MT7993_1_2.disabled || echo 0)
+				i5=$(uci -q get wireless.default_MT7993_1_2.disabled || echo 0)
+				en5=1; [ "$d5" = "1" ] || [ "$i5" = "1" ] && en5=0
+				json_add_int enabled "$en5"
+				json_add_string ssid "$(uci -q get wireless.default_MT7993_1_2.ssid || echo '')"
+				json_add_string encryption "$(uci -q get wireless.default_MT7993_1_2.encryption || echo 'sae-mixed')"
+				json_add_string hidden "$(uci -q get wireless.default_MT7993_1_2.hidden || echo '0')"
+				json_add_string channel "$(uci -q get wireless.MT7993_1_2.channel || echo 'auto')"
+				json_add_string htmode "$(uci -q get wireless.MT7993_1_2.htmode || echo 'EHT160')"
+				json_add_string txpower "$(uci -q get wireless.MT7993_1_2.txpower || echo '100')"
+				json_close_object
+
+				json_add_object wifi_2g
+				d2=$(uci -q get wireless.MT7993_1_1.disabled || echo 0)
+				i2=$(uci -q get wireless.default_MT7993_1_1.disabled || echo 0)
+				en2=1; [ "$d2" = "1" ] || [ "$i2" = "1" ] && en2=0
+				json_add_int enabled "$en2"
+				json_add_string ssid "$(uci -q get wireless.default_MT7993_1_1.ssid || echo '')"
+				json_add_string encryption "$(uci -q get wireless.default_MT7993_1_1.encryption || echo 'sae-mixed')"
+				json_add_string hidden "$(uci -q get wireless.default_MT7993_1_1.hidden || echo '0')"
+				json_add_string channel "$(uci -q get wireless.MT7993_1_1.channel || echo 'auto')"
+				json_add_string htmode "$(uci -q get wireless.MT7993_1_1.htmode || echo 'EHT40')"
+				json_add_string txpower "$(uci -q get wireless.MT7993_1_1.txpower || echo '100')"
+				json_close_object
+
+				json_add_object eqos
+				json_add_string enabled "$(uci -q get eqos.config.enabled || echo '0')"
+				json_add_string download "$(uci -q get eqos.config.download || echo '100')"
+				json_add_string upload "$(uci -q get eqos.config.upload || echo '20')"
+				json_add_array devices
+				for esec in $(uci show eqos 2>/dev/null | grep '=device$' | cut -d'.' -f2 | cut -d'=' -f1); do
+					json_add_object ""
+					json_add_string id "$esec"
+					json_add_string ip "$(uci -q get eqos.${esec}.ip || echo '')"
+					json_add_string download "$(uci -q get eqos.${esec}.download || echo '0')"
+					json_add_string upload "$(uci -q get eqos.${esec}.upload || echo '0')"
+					json_add_string comment "$(uci -q get eqos.${esec}.comment || echo '')"
+					json_close_object
+				done
+				json_close_array
+				json_close_object
+				json_dump
+			;;
+			set_wan)
+				read -r input; json_load "$input"
+				json_get_var proto proto; json_get_var username username; json_get_var password password
+				json_get_var ipaddr ipaddr; json_get_var netmask netmask; json_get_var gateway gateway
+				json_get_var dns dns; json_get_var mtu mtu
+				[ -z "$proto" ] && proto="dhcp"
+				uci set network.wan.proto="$proto"
+				if [ "$proto" = "pppoe" ]; then
+					uci set network.wan.username="$username"
+					[ -n "$password" ] && uci set network.wan.password="$password"
+					uci -q delete network.wan.ipaddr; uci -q delete network.wan.netmask; uci -q delete network.wan.gateway
+				elif [ "$proto" = "static" ]; then
+					uci set network.wan.ipaddr="$ipaddr"
+					uci set network.wan.netmask="${netmask:-255.255.255.0}"
+					uci set network.wan.gateway="$gateway"
+					[ -n "$dns" ] && uci set network.wan.dns="$dns"
+				else
+					uci -q delete network.wan.username; uci -q delete network.wan.password
+					uci -q delete network.wan.ipaddr; uci -q delete network.wan.netmask; uci -q delete network.wan.gateway
+				fi
+				if [ -n "$mtu" ]; then uci set network.wan.mtu="$mtu"; else uci -q delete network.wan.mtu; fi
+				uci commit network
+				(sleep 1 && ifup wan) >/dev/null 2>&1 &
+				json_init; json_add_boolean ok 1; json_dump
+			;;
+			set_lan)
+				read -r input; json_load "$input"
+				json_get_var ipaddr ipaddr; json_get_var netmask netmask
+				json_get_var start start; json_get_var limit limit; json_get_var leasetime leasetime
+				[ -n "$ipaddr" ] && uci set network.lan.ipaddr="$ipaddr"
+				[ -n "$netmask" ] && uci set network.lan.netmask="$netmask"
+				[ -n "$start" ] && uci set dhcp.lan.start="$start"
+				[ -n "$limit" ] && uci set dhcp.lan.limit="$limit"
+				[ -n "$leasetime" ] && uci set dhcp.lan.leasetime="$leasetime"
+				uci commit network; uci commit dhcp
+				(sleep 1 && /etc/init.d/network reload && /etc/init.d/dnsmasq reload) >/dev/null 2>&1 &
+				json_init; json_add_boolean ok 1; json_dump
+			;;
+			set_ipv6)
+				read -r input; json_load "$input"
+				json_get_var enabled enabled; json_get_var filter_aaaa filter_aaaa
+				if [ "$enabled" = "1" ]; then
+					uci set dhcp.lan.ra='server'
+					uci set dhcp.lan.dhcpv6='server'
+				else
+					uci set dhcp.lan.ra='disabled'
+					uci set dhcp.lan.dhcpv6='disabled'
+				fi
+				uci set dhcp.@dnsmasq[0].filter_aaaa="${filter_aaaa:-1}"
+				uci commit dhcp
+				/etc/init.d/dnsmasq reload >/dev/null 2>&1
+				/etc/init.d/odhcpd reload >/dev/null 2>&1
+				json_init; json_add_boolean ok 1; json_dump
+			;;
+			set_wifi)
+				read -r input; json_load "$input"
+				json_get_var band band; json_get_var enabled enabled; json_get_var ssid ssid
+				json_get_var key key; json_get_var encryption encryption; json_get_var hidden hidden
+				json_get_var channel channel; json_get_var htmode htmode; json_get_var txpower txpower
+				if [ "$band" = "2g" ]; then
+					dev="MT7993_1_1"; iface="default_MT7993_1_1"
+				else
+					dev="MT7993_1_2"; iface="default_MT7993_1_2"
+				fi
+				if [ "$enabled" = "1" ]; then
+					uci set "wireless.${dev}.disabled=0"
+					uci set "wireless.${iface}.disabled=0"
+				else
+					uci set "wireless.${dev}.disabled=1"
+					uci set "wireless.${iface}.disabled=1"
+				fi
+				[ -n "$ssid" ] && uci set "wireless.${iface}.ssid=$ssid"
+				[ -n "$encryption" ] && uci set "wireless.${iface}.encryption=$encryption"
+				if [ "$encryption" = "none" ]; then
+					uci -q delete "wireless.${iface}.key"
+				elif [ -n "$key" ]; then
+					uci set "wireless.${iface}.key=$key"
+				fi
+				uci set "wireless.${iface}.hidden=${hidden:-0}"
+				[ -n "$channel" ] && uci set "wireless.${dev}.channel=$channel"
+				[ -n "$htmode" ] && uci set "wireless.${dev}.htmode=$htmode"
+				[ -n "$txpower" ] && uci set "wireless.${dev}.txpower=$txpower"
+				uci commit wireless
+				(sleep 1 && wifi reload) >/dev/null 2>&1 &
+				json_init; json_add_boolean ok 1; json_dump
+			;;
+			set_eqos)
+				read -r input; json_load "$input"
+				json_get_var enabled enabled; json_get_var download download; json_get_var upload upload
+				uci set eqos.config.enabled="${enabled:-0}"
+				[ -n "$download" ] && uci set eqos.config.download="$download"
+				[ -n "$upload" ] && uci set eqos.config.upload="$upload"
+				uci commit eqos
+				/etc/init.d/eqos restart >/dev/null 2>&1
+				json_init; json_add_boolean ok 1; json_dump
+			;;
+			add_eqos_dev)
+				read -r input; json_load "$input"
+				json_get_var ip ip; json_get_var download download; json_get_var upload upload; json_get_var comment comment
+				if [ -n "$ip" ]; then
+					uci add eqos device >/dev/null
+					uci set eqos.@device[-1].ip="$ip"
+					uci set eqos.@device[-1].download="${download:-10}"
+					uci set eqos.@device[-1].upload="${upload:-5}"
+					uci set eqos.@device[-1].comment="${comment:-device}"
+					uci commit eqos
+					/etc/init.d/eqos restart >/dev/null 2>&1
+				fi
+				json_init; json_add_boolean ok 1; json_dump
+			;;
+			del_eqos_dev)
+				read -r input; json_load "$input"; json_get_var id id
+				if [ -n "$id" ]; then
+					uci -q delete "eqos.${id}"
+					uci commit eqos
+					/etc/init.d/eqos restart >/dev/null 2>&1
+				fi
+				json_init; json_add_boolean ok 1; json_dump
 			;;
 			get_arp)
 				json_init
