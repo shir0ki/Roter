@@ -17,7 +17,7 @@ find_wifi_pair() {
 
 case "$1" in
 	list)
-		echo '{ "status": {}, "get_config": {}, "test_dns": {}, "ping_test": { "host": "str" }, "trace_test": { "host": "str" }, "get_logs": {}, "get_arp": {}, "get_routes": {}, "get_services": {}, "set_wan": { "proto": "str", "username": "str", "password": "str", "ipaddr": "str", "netmask": "str", "gateway": "str", "dns": "str", "mtu": "str" }, "set_lan": { "ipaddr": "str", "netmask": "str", "start": "str", "limit": "str", "leasetime": "str" }, "set_ipv6": { "enabled": 1, "filter_aaaa": 1 }, "set_wifi": { "band": "str", "enabled": 1, "ssid": "str", "key": "str", "encryption": "str", "hidden": 0, "channel": "str", "htmode": "str", "txpower": "str" }, "set_wifi_timer": { "enabled": 1, "off_time": "str", "on_time": "str" }, "set_nat": { "nat_type": "str", "hnat": 1, "sw_offload": 1 }, "add_static_route": { "target": "str", "mask": "str", "gw": "str", "metric": "str" }, "del_static_route": { "id": "str" }, "set_mac_clone": { "mode": "str", "mac": "str" }, "set_local_services": { "ssh_on": 1, "ssh_port": "str", "ssh_lan_only": 1, "wan_drop_ping": 1 }, "sync_time": { "epoch": 0 }, "set_ntp": { "enabled": 1, "server1": "str", "server2": "str" }, "set_eqos": { "enabled": 1, "download": "str", "upload": "str" }, "add_eqos_dev": { "ip": "str", "download": "str", "upload": "str", "comment": "str" }, "del_eqos_dev": { "id": "str" }, "set_dnsproxy": { "enabled": 1, "port": 5453, "upstream": "str" }, "set_fan": { "preset": "str" }, "toggle_passwall2": { "enabled": 1 }, "toggle_portforward": { "enabled": 1 }, "toggle_portforward_id": { "id": "str", "enabled": 1 }, "add_portforward": { "name": "str", "proto": "str", "src_dport": "str", "dest_ip": "str", "dest_port": "str" }, "del_portforward": { "id": "str" }, "toggle_block_client": { "mac": "str", "name": "str", "block": 1 }, "add_static_lease": { "name": "str", "mac": "str", "ip": "str" }, "del_static_lease": { "id": "str" }, "add_parent_rule": { "name": "str", "mac": "str", "start_time": "str", "stop_time": "str", "weekdays": "str" }, "del_parent_rule": { "id": "str" }, "set_dmz": { "enabled": 1, "dest_ip": "str" }, "toggle_upnp": { "enabled": 1 }, "wake_lan": { "mac": "str" }, "toggle_led": { "enabled": 1 }, "set_auto_reboot": { "enabled": 1, "day": "str", "hour": 4, "minute": 0 }, "set_hostname": { "hostname": "str" }, "set_password": { "password": "str" }, "control_service": { "name": "str", "op": "str" }, "action": { "name": "str" }, "reboot": {} }'
+		echo '{ "status": {}, "get_config": {}, "test_dns": {}, "ping_test": { "host": "str" }, "trace_test": { "host": "str" }, "get_logs": {}, "get_arp": {}, "get_routes": {}, "get_services": {}, "set_wan": { "proto": "str", "username": "str", "password": "str", "ipaddr": "str", "netmask": "str", "gateway": "str", "dns": "str", "mtu": "str" }, "set_lan": { "ipaddr": "str", "netmask": "str", "start": "str", "limit": "str", "leasetime": "str" }, "set_ipv6": { "enabled": 1, "filter_aaaa": 1 }, "set_wifi": { "band": "str", "enabled": 1, "ssid": "str", "key": "str", "encryption": "str", "hidden": 0, "channel": "str", "htmode": "str", "txpower": "str" }, "set_wifi_timer": { "enabled": 1, "off_time": "str", "on_time": "str" }, "set_nat": { "nat_type": "str", "hnat": 1, "sw_offload": 1 }, "add_static_route": { "target": "str", "mask": "str", "gw": "str", "metric": "str" }, "del_static_route": { "id": "str" }, "set_mac_clone": { "mode": "str", "mac": "str" }, "set_local_services": { "ssh_on": 1, "ssh_port": "str", "ssh_lan_only": 1, "wan_drop_ping": 1 }, "sync_time": { "epoch": 0 }, "set_ntp": { "enabled": 1, "tz": "str", "server1": "str", "server2": "str" }, "set_eqos": { "enabled": 1, "download": "str", "upload": "str" }, "add_eqos_dev": { "ip": "str", "download": "str", "upload": "str", "comment": "str" }, "del_eqos_dev": { "id": "str" }, "set_dnsproxy": { "enabled": 1, "port": 5453, "upstream": "str" }, "set_fan": { "preset": "str" }, "toggle_passwall2": { "enabled": 1 }, "toggle_portforward": { "enabled": 1 }, "toggle_portforward_id": { "id": "str", "enabled": 1 }, "add_portforward": { "name": "str", "proto": "str", "src_dport": "str", "dest_ip": "str", "dest_port": "str" }, "del_portforward": { "id": "str" }, "toggle_block_client": { "mac": "str", "name": "str", "block": 1 }, "add_static_lease": { "name": "str", "mac": "str", "ip": "str" }, "del_static_lease": { "id": "str" }, "add_parent_rule": { "name": "str", "mac": "str", "start_time": "str", "stop_time": "str", "weekdays": "str" }, "del_parent_rule": { "id": "str" }, "set_dmz": { "enabled": 1, "dest_ip": "str" }, "toggle_upnp": { "enabled": 1 }, "wake_lan": { "mac": "str" }, "toggle_led": { "enabled": 1 }, "set_auto_reboot": { "enabled": 1, "day": "str", "hour": 4, "minute": 0 }, "set_hostname": { "hostname": "str" }, "set_password": { "password": "str" }, "control_service": { "name": "str", "op": "str" }, "action": { "name": "str" }, "reboot": {} }'
 	;;
 	call)
 		case "$2" in
@@ -57,7 +57,7 @@ case "$1" in
 				[ "${led_val:-0}" -gt 0 ] 2>/dev/null && led_on=1
 
 				dnsproxy_running=0; pgrep -f "/usr/bin/dnsproxy" >/dev/null 2>&1 && dnsproxy_running=1
-				dnsmasq_running=0; pgrep -x dnsmasq >/dev/null 2>&1 && dnsmasq_running=1
+				dnsmasq_running=0; pidof dnsmasq >/dev/null 2>&1 && dnsmasq_running=1
 				fan_running=0; pgrep -f "fancontrol-loop" >/dev/null 2>&1 && fan_running=1
 				pw2_running=0; pgrep -f "passwall2" >/dev/null 2>&1 && pw2_running=1
 				xray_exists=0; [ -x /usr/bin/xray ] && xray_exists=1
@@ -69,6 +69,9 @@ case "$1" in
 				dnsproxy_upstream=$(uci -q get dnsproxy.servers.upstream | awk '{print $1}')
 				fan_mode=$(uci -q get fancontrol.main.mode || echo "auto")
 				fan_manual=$(uci -q get fancontrol.main.manual_speed || echo "0")
+				if [ "$fan_mode" = "manual" ]; then
+					if [ "${fan_manual:-0}" -le 100 ] 2>/dev/null; then fan_mode="quiet"; else fan_mode="max"; fi
+				fi
 				pw2_enabled=$(uci -q get passwall2.@global[0].enabled || echo 0)
 				upnp_enabled=$(uci -q get upnpd.config.enabled || echo 0)
 
@@ -301,6 +304,83 @@ case "$1" in
 				done
 				json_close_array
 				json_close_object
+
+				json_add_object nat
+				fc_val=$(uci -q get firewall.@defaults[0].fullcone || echo "0")
+				if [ "$fc_val" = "1" ]; then nat_t="fullcone"; else nat_t="symmetric"; fi
+				json_add_string nat_type "$nat_t"
+				json_add_int sw_offload "$(uci -q get firewall.@defaults[0].flow_offloading || echo 0)"
+				json_close_object
+
+				json_add_array static_routes
+				for rsec in $(uci show network 2>/dev/null | grep '=route$' | cut -d'.' -f2 | cut -d'=' -f1); do
+					json_add_object ""
+					json_add_string id "$rsec"
+					json_add_string target "$(uci -q get network.${rsec}.target || echo '')"
+					json_add_string mask "$(uci -q get network.${rsec}.netmask || echo '255.255.255.0')"
+					json_add_string gw "$(uci -q get network.${rsec}.gateway || echo '')"
+					json_add_string iface "$(uci -q get network.${rsec}.interface || echo 'lan')"
+					json_add_string metric "$(uci -q get network.${rsec}.metric || echo '0')"
+					json_close_object
+				done
+				json_close_array
+
+				json_add_object mac_clone
+				wan_dev_cfg=$(uci -q get network.wan.device || echo "eth0")
+				cur_wan_mac=$(cat "/sys/class/net/${wan_dev_cfg}/address" 2>/dev/null | tr 'a-z' 'A-Z')
+				cfg_wan_mac=$(uci -q get network.wan_mac.macaddr || uci -q get network.wan.macaddr || echo "")
+				if [ -n "$cfg_wan_mac" ]; then
+					json_add_string mode "manual"
+					json_add_string mac "$(echo "$cfg_wan_mac" | tr 'a-z' 'A-Z')"
+				else
+					json_add_string mode "default"
+					json_add_string mac "${cur_wan_mac}"
+				fi
+				json_add_string factory_mac "${cur_wan_mac:-00:00:00:00:00:00}"
+				json_close_object
+
+				json_add_object wifi_timer
+				wt_en=0; wt_off="23:30"; wt_on="07:00"
+				if [ -f /etc/crontabs/root ] && grep -q "ZTE-WIFI-TIMER" /etc/crontabs/root; then
+					wt_en=1
+					off_l=$(grep "wifi down # ZTE-WIFI-TIMER" /etc/crontabs/root | head -n 1)
+					on_l=$(grep "wifi up # ZTE-WIFI-TIMER" /etc/crontabs/root | head -n 1)
+					if [ -n "$off_l" ]; then
+						wt_off=$(printf "%02d:%02d" "$(echo "$off_l" | awk '{print $2}')" "$(echo "$off_l" | awk '{print $1}')" 2>/dev/null || echo "23:30")
+					fi
+					if [ -n "$on_l" ]; then
+						wt_on=$(printf "%02d:%02d" "$(echo "$on_l" | awk '{print $2}')" "$(echo "$on_l" | awk '{print $1}')" 2>/dev/null || echo "07:00")
+					fi
+				fi
+				json_add_int enabled "$wt_en"
+				json_add_string off_time "$wt_off"
+				json_add_string on_time "$wt_on"
+				json_close_object
+
+				json_add_object local_services
+				ssh_run=0; pidof dropbear >/dev/null 2>&1 && ssh_run=1
+				ssh_p=$(uci -q get dropbear.@dropbear[0].Port || echo "22")
+				ssh_if=$(uci -q get dropbear.@dropbear[0].Interface || echo "")
+				ssh_lan=0; [ "$ssh_if" = "lan" ] && ssh_lan=1
+				ping_drop=0
+				ping_sec=$(uci show firewall 2>/dev/null | grep "name='Allow-Ping'" | head -n 1 | cut -d'.' -f2)
+				if [ -n "$ping_sec" ]; then
+					[ "$(uci -q get firewall.${ping_sec}.enabled || echo 1)" = "0" ] && ping_drop=1
+				fi
+				json_add_int ssh_on "$ssh_run"
+				json_add_string ssh_port "$ssh_p"
+				json_add_int ssh_lan_only "$ssh_lan"
+				json_add_int wan_drop_ping "$ping_drop"
+				json_close_object
+
+				json_add_object ntp
+				json_add_string tz "$(uci -q get system.@system[0].zonename || echo 'Asia/Shanghai')"
+				json_add_int enabled "$(uci -q get system.ntp.enabled || echo 1)"
+				ntp_srvs=$(uci -q get system.ntp.server || echo "")
+				json_add_string server1 "$(echo "$ntp_srvs" | awk '{print $1}')"
+				json_add_string server2 "$(echo "$ntp_srvs" | awk '{print $2}')"
+				json_close_object
+
 				json_dump
 			;;
 			set_wan)
@@ -322,6 +402,14 @@ case "$1" in
 				else
 					uci -q delete network.wan.username; uci -q delete network.wan.password
 					uci -q delete network.wan.ipaddr; uci -q delete network.wan.netmask; uci -q delete network.wan.gateway
+				fi
+				if [ -n "$dns" ]; then
+					uci set network.wan.peerdns='0'
+					uci -q delete network.wan.dns
+					for d in $dns; do uci add_list network.wan.dns="$d"; done
+				else
+					uci -q delete network.wan.peerdns
+					uci -q delete network.wan.dns
 				fi
 				if [ -n "$mtu" ]; then uci set network.wan.mtu="$mtu"; else uci -q delete network.wan.mtu; fi
 				uci commit network
@@ -423,16 +511,24 @@ case "$1" in
 				json_init; json_add_boolean ok 1; json_dump
 			;;
 			get_arp)
+				arp_out=""
 				json_init
 				json_add_array entries
 				while read -r aip _hw aflags amac _mask adev; do
 					[ "$aip" = "IP" ] || [ -z "$aip" ] && continue
+					ast="STALE"
+					[ "$aflags" = "0x2" ] && ast="REACHABLE"
+					[ "$aflags" = "0x0" ] && ast="INCOMPLETE"
+					arp_out="${arp_out}${aip} ${amac} ${adev} ${ast}
+"
 					json_add_object ""
 					json_add_string ip "$aip"; json_add_string mac "$amac"
 					json_add_string dev "$adev"; json_add_string flags "$aflags"
+					json_add_string state "$ast"
 					json_close_object
 				done < /proc/net/arp
 				json_close_array
+				json_add_string output "$arp_out"
 				json_dump
 			;;
 			get_routes)
@@ -452,8 +548,8 @@ case "$1" in
 						dnsproxy) pgrep -f "/usr/bin/dnsproxy" >/dev/null 2>&1 && run=1 ;;
 						fancontrol) pgrep -f "fancontrol-loop" >/dev/null 2>&1 && run=1 ;;
 						passwall2) pgrep -f "passwall2" >/dev/null 2>&1 && run=1 ;;
-						miniupnpd) pgrep -x miniupnpd >/dev/null 2>&1 && run=1 ;;
-						cron) pgrep -x crond >/dev/null 2>&1 && run=1 ;;
+						miniupnpd) pidof miniupnpd >/dev/null 2>&1 && run=1 ;;
+						cron) pidof crond >/dev/null 2>&1 && run=1 ;;
 						zram) swapon -s 2>/dev/null | grep -q zram && run=1 ;;
 						mt3600be-toggle) run=$en ;;
 					esac
@@ -665,7 +761,7 @@ case "$1" in
 					uci set network.@route[-1].gateway="$gw"
 					[ -n "$metric" ] && uci set network.@route[-1].metric="$metric"
 					uci commit network
-					/etc/init.d/network reload >/dev/null 2>&1
+					(sleep 1 && /etc/init.d/network reload) >/dev/null 2>&1 &
 				fi
 				json_init; json_add_boolean ok 1; json_dump
 			;;
@@ -674,7 +770,7 @@ case "$1" in
 				if [ -n "$id" ]; then
 					uci -q delete "network.${id}"
 					uci commit network
-					/etc/init.d/network reload >/dev/null 2>&1
+					(sleep 1 && /etc/init.d/network reload) >/dev/null 2>&1 &
 				fi
 				json_init; json_add_boolean ok 1; json_dump
 			;;
@@ -682,12 +778,13 @@ case "$1" in
 				read -r input; json_load "$input"
 				json_get_var mode mode; json_get_var mac mac
 				wan_dev=$(uci -q get network.wan.device || echo eth0)
-				if [ "$mode" = "custom" ] && [ -n "$mac" ]; then
+				if [ "$mode" != "default" ] && [ -n "$mac" ]; then
 					uci set network.wan_mac=device
 					uci set network.wan_mac.name="$wan_dev"
 					uci set network.wan_mac.macaddr="$mac"
 				else
 					uci -q delete network.wan_mac
+					uci -q delete network.wan.macaddr
 				fi
 				uci commit network
 				(sleep 1 && ifup wan) >/dev/null 2>&1 &
@@ -727,12 +824,20 @@ case "$1" in
 			;;
 			set_ntp)
 				read -r input; json_load "$input"
-				json_get_var enabled enabled; json_get_var server1 server1; json_get_var server2 server2
+				json_get_var enabled enabled; json_get_var tz tz; json_get_var server1 server1; json_get_var server2 server2
+				if [ -n "$tz" ]; then
+					case "$tz" in
+						*Shanghai*) uci set system.@system[0].zonename='Asia/Shanghai'; uci set system.@system[0].timezone='CST-8' ;;
+						*Tokyo*) uci set system.@system[0].zonename='Asia/Tokyo'; uci set system.@system[0].timezone='JST-9' ;;
+						*UTC*) uci set system.@system[0].zonename='UTC'; uci set system.@system[0].timezone='UTC0' ;;
+					esac
+				fi
 				uci set system.ntp.enabled="${enabled:-1}"
 				uci -q delete system.ntp.server
 				[ -n "$server1" ] && uci add_list system.ntp.server="$server1"
 				[ -n "$server2" ] && uci add_list system.ntp.server="$server2"
 				uci commit system
+				/etc/init.d/system reload >/dev/null 2>&1
 				/etc/init.d/sysntpd restart >/dev/null 2>&1
 				json_init; json_add_boolean ok 1; json_dump
 			;;
@@ -786,6 +891,7 @@ case "$1" in
 					auto_curve) uci set fancontrol.main.mode='auto_curve' ;;
 					quiet) uci set fancontrol.main.mode='manual'; uci set fancontrol.main.manual_speed='64' ;;
 					cool) uci set fancontrol.main.mode='manual'; uci set fancontrol.main.manual_speed='204' ;;
+					max) uci set fancontrol.main.mode='manual'; uci set fancontrol.main.manual_speed='255' ;;
 					*) uci set fancontrol.main.mode='auto' ;;
 				esac
 				uci commit fancontrol

@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>ZTE 中兴智能路由器 - OpenWrt 管理后台</title>
+<title>GL-MT3600BE 路由管理后台</title>
 <style>
   :root {
     --zte-blue: #2390f5;
@@ -417,7 +417,7 @@
 
 <div id="loginScreen" class="login-screen">
   <div class="login-card">
-    <div class="login-logo">ZTE 中兴</div>
+    <div class="login-logo">MT3600BE</div>
     <div class="login-sub">OpenWrt 路由管理后台 (root)</div>
     <input id="loginPwd" type="password" class="pill-input" placeholder="请输入 OpenWrt root 密码" style="margin-bottom:10px;" />
     <div id="loginErr" class="login-err"></div>
@@ -428,7 +428,7 @@
 <!-- Left Blue Sidebar -->
 <aside class="sidebar">
   <div>
-    <div class="sidebar-logo">ZTE<span>中兴</span></div>
+    <div class="sidebar-logo">Router<span>OS</span></div>
     <nav class="nav-list" id="sideNav"></nav>
   </div>
   <div class="sidebar-foot">
@@ -447,7 +447,7 @@
 <!-- Right Pure White Workspace -->
 <main class="main-canvas">
   <div class="canvas-inner" id="canvasInner"></div>
-  <footer class="copyright-foot">© 中兴通讯股份有限公司 版权所有 <a href="/">进入原生 LuCI 高级后台</a></footer>
+  <footer class="copyright-foot">GL-MT3600BE · ImmortalWrt 路由管理 <a href="/">进入原生 LuCI 高级后台</a></footer>
 </main>
 
 <div id="modalMask" class="modal-mask">
@@ -466,6 +466,7 @@
   try { sid = sessionStorage.getItem('zte_ubus_sid') || ''; } catch (e) {}
   let lastWanBytes = null;
   let lastNavRendered = null;
+  let uiHydrated = false;
 
   const state = {
     nav: 'home',
@@ -475,9 +476,9 @@
     devTab: 'online',
 
     status: {
-      hostname: '巡天BE5100 Pro+', fw_desc: 'ImmortalWrt 25.12 (V1.0.0.4B8.8000)', kernel: '6.12',
-      cpu_temp: 45000, eth_temp: 42000, mem_total: 1048576, mem_avail: 640000,
-      uptime: 0, load1: '0.12', wan_up: 1, wan_ip: '--', wan_gw: '--',
+      hostname: 'GL-MT3600BE', fw_desc: 'ImmortalWrt 25.12', kernel: '6.12', sys_time: '--',
+      cpu_temp: 45000, eth_temp: 42000, mem_total: 524288, mem_avail: 320000,
+      uptime: 0, load1: '0.00', wan_up: 0, wan_ip: '--', wan_gw: '--',
       led_on: 1, hnat_on: 1, dnsproxy_running: 0, pw2_running: 0,
       dnsproxy_enabled: '0', dnsproxy_port: '5453', dnsproxy_upstream: '',
       pw2_enabled: '0', upnp_enabled: '0', dmz_enabled: '0', dmz_ip: '',
@@ -486,45 +487,45 @@
     },
     cfg: {
       wan: { proto: 'dhcp', username: '', ipaddr: '', netmask: '255.255.255.0', gateway: '', dns: '', mtu: '1500' },
-      lan: { ipaddr: '192.168.5.1', netmask: '255.255.255.0', start: '100', limit: '150', leasetime: '12h', ipv6_enabled: 1, filter_aaaa: '1' },
-      wifi_5g: { enabled: 1, ssid: 'ZTE-BE5100Pro', encryption: 'sae-mixed', hidden: '0', channel: 'auto', htmode: 'EHT160', txpower: '100' },
-      wifi_2g: { enabled: 1, ssid: 'ZTE-BE5100Pro_2.4G', encryption: 'sae-mixed', hidden: '0', channel: 'auto', htmode: 'EHT40', txpower: '100' },
+      lan: { ipaddr: '192.168.8.1', netmask: '255.255.255.0', start: '100', limit: '150', leasetime: '12h', ipv6_enabled: 0, filter_aaaa: '1' },
+      wifi_5g: { enabled: 1, ssid: '', encryption: 'sae-mixed', hidden: '0', channel: 'auto', htmode: 'EHT160', txpower: '100' },
+      wifi_2g: { enabled: 0, ssid: '', encryption: 'sae-mixed', hidden: '0', channel: 'auto', htmode: 'EHT40', txpower: '100' },
       eqos: { enabled: '0', download: '1000', upload: '100', devices: [] }
     },
     uiOpts: {
-      wanPortPick: 'WAN',
-      wan2Enabled: false, wan2Mode: 'failover', wan2Proto: 'dhcp', wan2Port: 'LAN1',
+      wanPortPick: 'WAN 2.5G',
+      wan2Enabled: false, wan2Mode: 'failover', wan2Proto: 'dhcp', wan2Port: 'LAN 2.5G',
       dualBandMerge: false, mlo: true,
-      guestOn: false, guestSsid: 'ZTE-BE5100Pro_Guest', guestKey: '', guestEnc: 'none', guestDur: '4h', guestDown: '50', guestUp: '20', guestIsolate: true,
-      compatOn: true, compatSsid: 'ZTE-BE5100Pro_IoT', compatKey: '12345678', compatEnc: 'psk2',
+      guestOn: false, guestSsid: 'Router-Guest', guestKey: '', guestEnc: 'none', guestDur: '4h', guestDown: '50', guestUp: '20', guestIsolate: true,
+      compatOn: false, compatSsid: 'Router-IoT', compatKey: '12345678', compatEnc: 'psk2',
       timerOn: false, timerOff: '23:30', timerOnTime: '07:00', timerDays: ['周一','周二','周三','周四','周五'],
       rfMode5g: 'a/n/ac/ax/be (Wi-Fi 7)', rfMode2g: 'b/g/n/ax/be (Wi-Fi 7)',
       muMimo: true, preamblePuncturing: true, ofdma: true,
       ipv6Mode: 'auto',
-      natType: 'fullcone', swOffload: true,
-      meshOn: true, meshRole: 'controller', meshBackhaul: 'auto', meshSyncWifi: true, meshScanning: false,
-      meshNodes: [
-        { id: 'm1', name: '书房-晴天AX3000', model: 'ZTE AX3000 晴天', ip: '192.168.5.2', mac: 'd4:72:26:aa:18:02', link: '2.5G 有线回程', signal: '极佳 (-42dBm)', clients: 3, online: true },
-        { id: 'm2', name: '卧室-巡天AX3000 Pro+', model: 'ZTE AX3000 Pro+', ip: '192.168.5.3', mac: 'd4:72:26:bb:40:19', link: '5GHz 无线回程 (160MHz)', signal: '良好 (-58dBm)', clients: 2, online: true }
-      ],
-      staticRoutes: [
-        { id: 'sr1', target: '10.10.0.0', mask: '255.255.255.0', gw: '192.168.5.10', iface: 'lan', metric: '10' }
-      ],
-      macCloneMode: 'default', macFactory: 'D4:72:26:51:00:88', macCustom: 'A4:83:E7:21:9B:04',
+      natType: 'fullcone', swOffload: false,
+      meshOn: false, meshRole: 'controller', meshBackhaul: 'auto', meshSyncWifi: true, meshScanning: false,
+      meshNodes: isDemo ? [
+        { id: 'm1', name: '书房-子节点', model: 'Mesh Agent', ip: '192.168.8.2', mac: 'd4:72:26:aa:18:02', link: '2.5G 有线回程', signal: '极佳 (-42dBm)', clients: 3, online: true },
+        { id: 'm2', name: '卧室-子节点', model: 'Mesh Agent', ip: '192.168.8.3', mac: 'd4:72:26:bb:40:19', link: '5GHz 无线回程 (160MHz)', signal: '良好 (-58dBm)', clients: 2, online: true }
+      ] : [],
+      staticRoutes: isDemo ? [
+        { id: 'sr1', target: '10.10.0.0', mask: '255.255.255.0', gw: '192.168.8.10', iface: 'lan', metric: '10' }
+      ] : [],
+      macCloneMode: 'default', macFactory: '--', macCustom: '',
       spiFw: true, ipv6Fw: true, antiLeech: true, antiLeechMode: 'blacklist', antiLeechNotify: true,
-      remoteWeb: false, remotePort: '8080', sshOn: true, sshPort: '22', sshLanOnly: true, wanDropPing: true,
+      remoteWeb: false, remotePort: '8080', sshOn: true, sshPort: '22', sshLanOnly: false, wanDropPing: false,
       algSip: true, algFtp: true, algRtsp: true, algPptp: true, algL2tp: true, algIpsec: true,
       ddnsOn: false, ddnsProv: '腾讯云 DNSPod', ddnsDom: 'home.example.com', ddnsUser: '', ddnsInterval: '10',
-      iptvOn: false, iptvVlan: 45, iptvPort: 'LAN4', igmpOn: true, igmpVer: 'IGMPv2',
-      ledNightOff: false, fwChecking: false, fwCheckMsg: '当前已是最新固件版本 (V1.0.0.4B8.8000)',
+      iptvOn: false, iptvVlan: 45, iptvPort: 'LAN 2.5G', igmpOn: true, igmpVer: 'IGMPv2',
+      ledNightOff: false, fwChecking: false, fwCheckMsg: '当前运行 ImmortalWrt 固件，可前往 GitHub Releases 获取更新',
       fwKeepCfg: true, fwFileName: '', bkFileName: '',
       tz: 'Asia/Shanghai (UTC+8)', ntpOn: true, ntp1: 'ntp.aliyun.com', ntp2: 'ntp.tencent.com',
       logLevel: 'all'
     },
     txMbps: 0, rxMbps: 0,
-    arpText: '192.168.5.102  a4:83:e7:21:9b:04  br-lan  REACHABLE\n192.168.5.115  dc:41:a9:55:12:8e  br-lan  REACHABLE\n192.168.5.10   00:11:32:ca:88:1f  br-lan  REACHABLE',
-    routesText: 'default via 100.64.18.1 dev eth0 proto dhcp\n192.168.5.0/24 dev br-lan proto kernel scope link\n10.10.0.0/24 via 192.168.5.10 dev br-lan proto static',
-    logsText: '[08:30:11] [INFO] [WAN1] 2.5GE 链路已协商 2500Mbps Full-Duplex\n[08:25:04] [INFO] [HNAT] 硬件转发引擎运行正常\n[08:18:22] [WARN] [防蹭网] 已拦截陌生设备 42:9a:11:cc:80:1e\n[08:10:03] [INFO] [EasyMesh] 子节点 书房-晴天AX3000 回程心跳正常',
+    arpText: isDemo ? '192.168.8.102  a4:83:e7:21:9b:04  br-lan  REACHABLE\n192.168.8.115  dc:41:a9:55:12:8e  br-lan  REACHABLE' : '',
+    routesText: isDemo ? 'default via 100.64.18.1 dev eth0 proto dhcp\n192.168.8.0/24 dev br-lan proto kernel scope link' : '',
+    logsText: isDemo ? '[08:30:11] [INFO] [WAN] 2.5GE 链路已协商 2500Mbps Full-Duplex\n[08:25:04] [INFO] [HNAT] 硬件转发引擎运行正常' : '',
     diagOut: '点击“开始测试”执行 Ping 连通性诊断...',
     traceOut: '点击“开始追踪”查看路由跳数与延迟...',
     dnsOut: '点击“测试 DNS 解析”检查上游解析状态...'
@@ -594,13 +595,27 @@
     return data.result[1] || {};
   }
 
+  async function callHub(method, params) {
+    try {
+      const r = await ubus('router.hub', method, params || {});
+      if (r && r.ok === false) {
+        toast('操作失败：' + (r.error || '请检查参数'));
+        return null;
+      }
+      return r;
+    } catch (e) {
+      if (e.message !== 'SESSION_EXPIRED') toast('接口调用失败：' + e.message);
+      return null;
+    }
+  }
+
   function mockUbus(obj, method, p) {
     if (method === 'status') {
       if (!demoStore.initialized) {
         demoStore.initialized = true;
         Object.assign(state.status, {
-          hostname: '巡天BE5100 Pro+', fw_desc: 'ImmortalWrt 25.12 (V1.0.0.4B8.8000)', kernel: '6.12',
-          cpu_temp: 48200, eth_temp: 43100, mem_total: 1024000, mem_avail: 620000, uptime: 1064520, load1: '0.18',
+          hostname: 'GL-MT3600BE', fw_desc: 'ImmortalWrt 25.12', kernel: '6.12', sys_time: new Date().toLocaleString('zh-CN', { hour12: false }),
+          cpu_temp: 48200, eth_temp: 43100, mem_total: 524288, mem_avail: 310000, uptime: 1064520, load1: '0.18',
           wan_up: 1, wan_ip: '100.64.18.92', wan_gw: '100.64.18.1',
           led_on: 1, hnat_on: 1, dnsproxy_running: 1, pw2_running: 0, dnsproxy_enabled: '1', dnsproxy_port: '5453',
           dnsproxy_upstream: 'https://dns.cloudflare.com/dns-query', pw2_enabled: '0', upnp_enabled: '1', dmz_enabled: '0', dmz_ip: '',
@@ -656,7 +671,7 @@
       const h = esc(p.host || '223.5.5.5');
       return Promise.resolve({ output: `PING ${h} (${h}): 56 data bytes\n64 bytes from ${h}: seq=0 ttl=55 time=8.12 ms\n64 bytes from ${h}: seq=1 ttl=55 time=7.96 ms\n64 bytes from ${h}: seq=2 ttl=55 time=8.05 ms\n64 bytes from ${h}: seq=3 ttl=55 time=8.01 ms\n--- ${h} ping statistics ---\n4 packets transmitted, 4 packets received, 0% packet loss\nround-trip min/avg/max = 7.96/8.03/8.12 ms` });
     }
-    if (method === 'test_dns') return Promise.resolve({ output: 'Server: 127.0.0.1#5453 (dnsproxy DoH)\nQuery: www.zte.com.cn\nAddress: 210.21.196.6 (11ms OK)' });
+    if (method === 'test_dns') return Promise.resolve({ output: 'DNS 解析成功 (11 ms): 110.242.68.66' });
     if (method === 'get_arp') return Promise.resolve({ output: state.arpText });
     if (method === 'get_routes') return Promise.resolve({ output: state.routesText });
     if (method === 'get_logs') return Promise.resolve({ output: state.logsText });
@@ -698,6 +713,39 @@
       }
       state.status = Object.assign(state.status, st);
       state.cfg = Object.assign(state.cfg, cg);
+      if (cg && (!uiHydrated || !silent)) {
+        const u = state.uiOpts;
+        if (cg.nat) {
+          u.natType = cg.nat.nat_type || u.natType;
+          u.swOffload = !!cg.nat.sw_offload;
+        }
+        if (Array.isArray(cg.static_routes)) u.staticRoutes = cg.static_routes;
+        if (cg.mac_clone) {
+          if (cg.mac_clone.factory_mac) u.macFactory = cg.mac_clone.factory_mac;
+          u.macCloneMode = cg.mac_clone.mode || 'default';
+          if (cg.mac_clone.mac) u.macCustom = cg.mac_clone.mac;
+        }
+        if (cg.wifi_timer) {
+          u.timerOn = !!cg.wifi_timer.enabled;
+          if (cg.wifi_timer.off_time) u.timerOff = cg.wifi_timer.off_time;
+          if (cg.wifi_timer.on_time) u.timerOnTime = cg.wifi_timer.on_time;
+        }
+        if (cg.local_services) {
+          u.sshOn = !!cg.local_services.ssh_on;
+          u.sshPort = cg.local_services.ssh_port || '22';
+          u.sshLanOnly = !!cg.local_services.ssh_lan_only;
+          u.wanDropPing = !!cg.local_services.wan_drop_ping;
+        }
+        if (cg.ntp) {
+          u.ntpOn = !!cg.ntp.enabled;
+          if (cg.ntp.server1) u.ntp1 = cg.ntp.server1;
+          if (cg.ntp.server2) u.ntp2 = cg.ntp.server2;
+          if (cg.ntp.tz) {
+            u.tz = cg.ntp.tz.includes('Tokyo') ? 'Asia/Tokyo (UTC+9)' : (cg.ntp.tz === 'UTC' ? 'UTC (UTC+0)' : 'Asia/Shanghai (UTC+8)');
+          }
+        }
+        uiHydrated = true;
+      }
       const activeTag = document.activeElement ? document.activeElement.tagName : '';
       const isEditing = silent && (activeTag === 'INPUT' || activeTag === 'SELECT' || activeTag === 'TEXTAREA');
       if (!isEditing) render();
@@ -1018,46 +1066,56 @@
       document.getElementById('svWifi').addEventListener('click', async () => {
         u.mlo = document.getElementById('wMlo').checked;
         const s5 = document.getElementById('w5Ssid').value;
-        await ubus('router.hub', 'set_wifi', { band: '5g', enabled: document.getElementById('w5En').checked ? 1 : 0, ssid: s5, key: document.getElementById('w5Key').value, encryption: document.getElementById('w5Enc').value, hidden: Number(w5.hidden)||0, channel: w5.channel, htmode: w5.htmode, txpower: w5.txpower });
-        await ubus('router.hub', 'set_wifi', { band: '2g', enabled: u.dualBandMerge ? (document.getElementById('w5En').checked ? 1 : 0) : (document.getElementById('w2En').checked ? 1 : 0), ssid: u.dualBandMerge ? s5 : document.getElementById('w2Ssid').value, key: u.dualBandMerge ? document.getElementById('w5Key').value : document.getElementById('w2Key').value, encryption: w2.encryption, hidden: Number(w2.hidden)||0, channel: w2.channel, htmode: w2.htmode, txpower: w2.txpower });
+        const r1 = await callHub('set_wifi', { band: '5g', enabled: document.getElementById('w5En').checked ? 1 : 0, ssid: s5, key: document.getElementById('w5Key').value, encryption: document.getElementById('w5Enc').value, hidden: Number(w5.hidden)||0, channel: w5.channel, htmode: w5.htmode, txpower: w5.txpower });
+        if (!r1) return;
+        const r2 = await callHub('set_wifi', { band: '2g', enabled: u.dualBandMerge ? (document.getElementById('w5En').checked ? 1 : 0) : (document.getElementById('w2En').checked ? 1 : 0), ssid: u.dualBandMerge ? s5 : document.getElementById('w2Ssid').value, key: u.dualBandMerge ? document.getElementById('w5Key').value : document.getElementById('w2Key').value, encryption: w2.encryption, hidden: Number(w2.hidden)||0, channel: w2.channel, htmode: w2.htmode, txpower: w2.txpower });
+        if (!r2) return;
         toast('无线配置已提交，Wi-Fi 正在重载');
+        loadAll(false);
       });
       document.getElementById('svGuest').addEventListener('click', () => {
         u.guestOn = document.getElementById('gOn').checked; u.guestSsid = document.getElementById('gSsid').value;
         if (document.getElementById('gKey')) u.guestKey = document.getElementById('gKey').value;
         u.guestDur = document.getElementById('gDur').value; u.guestDown = document.getElementById('gDn').value;
         u.guestUp = document.getElementById('gUp').value; u.guestIsolate = document.getElementById('gIso').checked;
-        toast(u.guestOn ? '访客 Wi-Fi 已启用并应用限速策略' : '访客 Wi-Fi 已关闭');
+        toast('当前为预览选项，访客无线请在原生 LuCI 无线页面配置');
       });
       document.getElementById('svCompat').addEventListener('click', () => {
         u.compatOn = document.getElementById('cpOn').checked; u.compatSsid = document.getElementById('cpSsid').value;
         u.compatKey = document.getElementById('cpKey').value; u.compatEnc = document.getElementById('cpEnc').value;
-        toast('Wi-Fi 5 兼容网络设置已保存');
+        toast('当前为预览选项，兼容网络请在原生 LuCI 无线页面配置');
       });
       document.getElementById('svTimer').addEventListener('click', async () => {
         u.timerOn = document.getElementById('tmOn').checked; u.timerOff = document.getElementById('tmOff').value; u.timerOnTime = document.getElementById('tmStart').value;
-        await ubus('router.hub', 'set_wifi_timer', { enabled: u.timerOn ? 1 : 0, off_time: u.timerOff, on_time: u.timerOnTime });
+        const r = await callHub('set_wifi_timer', { enabled: u.timerOn ? 1 : 0, off_time: u.timerOff, on_time: u.timerOnTime });
+        if (!r) return;
         toast(u.timerOn ? `Wi-Fi 定时策略已写入 cron（${u.timerOff} - ${u.timerOnTime}）` : 'Wi-Fi 定时关闭已停用');
+        loadAll(false);
       });
       document.getElementById('svRf').addEventListener('click', async () => {
         if (state.rfTab === '5g') u.rfMode5g = document.getElementById('rfMode').value;
         else u.rfMode2g = document.getElementById('rfMode').value;
-        await ubus('router.hub', 'set_wifi', { band: state.rfTab, enabled: document.getElementById('rfEn').checked ? 1 : 0, ssid: rfCur.ssid, key: '', encryption: rfCur.encryption, hidden: Number(rfCur.hidden)||0, channel: document.getElementById('rfCh').value, htmode: document.getElementById('rfBw').value, txpower: document.getElementById('rfPw').value });
+        const r = await callHub('set_wifi', { band: state.rfTab, enabled: document.getElementById('rfEn').checked ? 1 : 0, ssid: rfCur.ssid, key: '', encryption: rfCur.encryption, hidden: Number(rfCur.hidden)||0, channel: document.getElementById('rfCh').value, htmode: document.getElementById('rfBw').value, txpower: document.getElementById('rfPw').value });
+        if (!r) return;
         toast(`${state.rfTab === '5g' ? '5GHz' : '2.4GHz'} 射频配置已提交`);
+        loadAll(false);
       });
       document.getElementById('svWAdv').addEventListener('click', async () => {
         u.muMimo = document.getElementById('advMu').checked; u.preamblePuncturing = document.getElementById('advPp').checked; u.ofdma = document.getElementById('advOf').checked;
-        await ubus('router.hub', 'set_wifi', { band: '5g', enabled: w5.enabled, ssid: w5.ssid, key: '', encryption: w5.encryption, hidden: document.getElementById('w5Hid').checked ? 1 : 0, channel: w5.channel, htmode: w5.htmode, txpower: w5.txpower });
-        await ubus('router.hub', 'set_wifi', { band: '2g', enabled: w2.enabled, ssid: w2.ssid, key: '', encryption: w2.encryption, hidden: document.getElementById('w2Hid').checked ? 1 : 0, channel: w2.channel, htmode: w2.htmode, txpower: w2.txpower });
+        const r1 = await callHub('set_wifi', { band: '5g', enabled: w5.enabled, ssid: w5.ssid, key: '', encryption: w5.encryption, hidden: document.getElementById('w5Hid').checked ? 1 : 0, channel: w5.channel, htmode: w5.htmode, txpower: w5.txpower });
+        if (!r1) return;
+        const r2 = await callHub('set_wifi', { band: '2g', enabled: w2.enabled, ssid: w2.ssid, key: '', encryption: w2.encryption, hidden: document.getElementById('w2Hid').checked ? 1 : 0, channel: w2.channel, htmode: w2.htmode, txpower: w2.txpower });
+        if (!r2) return;
         toast('Wi-Fi 高级特性已提交');
+        loadAll(false);
       });
       return;
     }
 
-    // 3. 网络 (8 个官方完整子菜单)
+    // 3. 网络 (8 个子菜单)
     if (n === 'network') {
       const w = cg.wan, l = cg.lan;
-      const ports = ['WAN', 'LAN1', 'LAN2', 'LAN3', 'LAN4'];
+      const ports = (st.ports && st.ports.length) ? st.ports.map(p => `${p.label}${p.up && p.speed > 0 ? ' (' + p.speed + 'M)' : ''}`) : ['WAN 2.5G', 'LAN 2.5G'];
       root.innerHTML = accShell('network', [
         { id: 'wan1', title: 'WAN1（主要）', render: () => `
           <div class="zte-form">
@@ -1082,9 +1140,9 @@
             <div class="port-picker">
               <div class="zte-label">WAN 口选择</div>
               <div class="port-picker-row">
-                ${ports.map(p => `<div class="port-slot ${u.wanPortPick===p?'selected':''}" data-port="${p}"><div class="port-radio"></div><div class="port-tile">${rj45Svg()}<span class="port-slot-lbl">${p}</span></div></div>`).join('')}
+                ${ports.map(p => `<div class="port-slot ${u.wanPortPick===p?'selected':''}" data-port="${esc(p)}"><div class="port-radio"></div><div class="port-tile">${rj45Svg()}<span class="port-slot-lbl">${esc(p)}</span></div></div>`).join('')}
               </div>
-              <div class="port-groups"><div class="port-grp-25g">2.5GE</div><div class="port-grp-ge">GE</div></div>
+              <div class="port-groups"><div class="port-grp-25g" style="width:100%;">双 2.5GE 物理网口</div></div>
             </div>
             <div class="submit-wrap"><button id="svWan1" class="pill-btn">提交</button></div>
           </div>` },
@@ -1107,9 +1165,9 @@
             <div class="port-picker">
               <div class="zte-label">WAN2 物理网口指定</div>
               <div class="port-picker-row">
-                ${ports.map(p => `<div class="port-slot w2-slot ${u.wan2Port===p?'selected':''}" data-w2p="${p}"><div class="port-radio"></div><div class="port-tile">${rj45Svg()}<span class="port-slot-lbl">${p}</span></div></div>`).join('')}
+                ${ports.map(p => `<div class="port-slot w2-slot ${u.wan2Port===p?'selected':''}" data-w2p="${esc(p)}"><div class="port-radio"></div><div class="port-tile">${rj45Svg()}<span class="port-slot-lbl">${esc(p)}</span></div></div>`).join('')}
               </div>
-              <div class="port-groups"><div class="port-grp-25g">2.5GE</div><div class="port-grp-ge">GE</div></div>
+              <div class="port-groups"><div class="port-grp-25g" style="width:100%;">双 2.5GE 物理网口</div></div>
             </div>
             <div class="submit-wrap"><button id="svWan2" class="pill-btn">提交</button></div>
           </div>` },
@@ -1213,7 +1271,7 @@
         toast('已刷新 WAN1 连接状态');
       });
       document.getElementById('svWan1').addEventListener('click', async () => {
-        await ubus('router.hub', 'set_wan', {
+        const r = await callHub('set_wan', {
           proto: w.proto, username: document.getElementById('w1U') ? document.getElementById('w1U').value : '',
           password: document.getElementById('w1P') ? document.getElementById('w1P').value : '',
           ipaddr: document.getElementById('w1Ip') ? document.getElementById('w1Ip').value : '',
@@ -1221,46 +1279,52 @@
           gateway: document.getElementById('w1Gw') ? document.getElementById('w1Gw').value : '',
           dns: document.getElementById('w1Dns').value, mtu: document.getElementById('w1Mtu').value
         });
+        if (!r) return;
         toast('WAN1 配置已提交');
+        loadAll(false);
       });
       document.getElementById('svWan2').addEventListener('click', () => {
         u.wan2Enabled = document.getElementById('w2On').checked; u.wan2Mode = document.getElementById('w2Mod').value; u.wan2Proto = document.getElementById('w2Pro').value;
-        toast(u.wan2Enabled ? `WAN2 已绑定至 ${u.wan2Port} 接口` : 'WAN2 已停用');
+        toast('当前为预览选项，多线双 WAN 请安装 mwan3 后在 LuCI 配置');
       });
       document.getElementById('svV6').addEventListener('click', async () => {
         u.ipv6Mode = document.getElementById('v6Mod').value;
-        await ubus('router.hub', 'set_ipv6', { enabled: document.getElementById('v6On').checked ? 1 : 0, filter_aaaa: document.getElementById('v6Fa').checked ? 1 : 0 });
-        toast('IPv6 配置已生效'); loadAll(true);
+        const r = await callHub('set_ipv6', { enabled: document.getElementById('v6On').checked ? 1 : 0, filter_aaaa: document.getElementById('v6Fa').checked ? 1 : 0 });
+        if (!r) return;
+        toast('IPv6 配置已生效'); loadAll(false);
       });
       root.querySelectorAll('[data-lt]').forEach(t => t.addEventListener('click', () => { state.lanTab = t.dataset.lt; render(); }));
       const svLan = document.getElementById('svLan');
       if (svLan) svLan.addEventListener('click', async () => {
-        await ubus('router.hub', 'set_lan', { ipaddr: document.getElementById('lIp').value, netmask: document.getElementById('lMk').value, start: document.getElementById('lSt').value, limit: document.getElementById('lLm').value, leasetime: document.getElementById('lLt').value });
+        const r = await callHub('set_lan', { ipaddr: document.getElementById('lIp').value, netmask: document.getElementById('lMk').value, start: document.getElementById('lSt').value, limit: document.getElementById('lLm').value, leasetime: document.getElementById('lLt').value });
+        if (!r) return;
         toast('局域网配置已提交');
+        loadAll(false);
       });
-      root.querySelectorAll('.del-sl').forEach(b => b.addEventListener('click', async () => { await ubus('router.hub', 'del_static_lease', { id: b.dataset.id }); toast('已删除静态租约'); loadAll(true); }));
+      root.querySelectorAll('.del-sl').forEach(b => b.addEventListener('click', async () => { const r = await callHub('del_static_lease', { id: b.dataset.id }); if (r) { toast('已删除静态租约'); loadAll(false); } }));
       const addSl = document.getElementById('addSl');
       if (addSl) addSl.addEventListener('click', () => modal('添加静态租约', `<input id="slN" class="pill-input" placeholder="设备备注" style="margin-bottom:10px;"/><input id="slM" class="pill-input" placeholder="MAC 地址" style="margin-bottom:10px;"/><input id="slI" class="pill-input" placeholder="分配 IP"/>`, [
-        { text: '取消' }, { text: '保存', primary: true, fn: async () => { await ubus('router.hub', 'add_static_lease', { name: document.getElementById('slN').value, mac: document.getElementById('slM').value, ip: document.getElementById('slI').value }); toast('已添加静态租约'); loadAll(true); } }
+        { text: '取消' }, { text: '保存', primary: true, fn: async () => { const r = await callHub('add_static_lease', { name: document.getElementById('slN').value, mac: document.getElementById('slM').value, ip: document.getElementById('slI').value }); if (r) { toast('已添加静态租约'); loadAll(false); } } }
       ]));
       document.getElementById('svNat').addEventListener('click', async () => {
         u.natType = document.getElementById('natSel').value; st.hnat_on = document.getElementById('natHnat').checked ? 1 : 0; u.swOffload = document.getElementById('natSw').checked;
-        await ubus('router.hub', 'set_nat', { nat_type: u.natType, hnat: st.hnat_on, sw_offload: u.swOffload ? 1 : 0 });
-        toast('NAT 与硬件加速配置已生效'); loadAll(true);
+        const r = await callHub('set_nat', { nat_type: u.natType, hnat: st.hnat_on, sw_offload: u.swOffload ? 1 : 0 });
+        if (!r) return;
+        toast('NAT 与硬件加速配置已生效'); loadAll(false);
       });
       document.getElementById('svMc').addEventListener('click', () => {
         u.meshOn = document.getElementById('mcOn').checked; u.meshRole = document.getElementById('mcRole').value; u.meshBackhaul = document.getElementById('mcBh').value; u.meshSyncWifi = document.getElementById('mcSync').checked;
-        toast('MESH 组网配置已保存');
+        toast('当前为预览选项，EasyMesh 需额外节点支持');
       });
-      root.querySelectorAll('.del-sr').forEach(b => b.addEventListener('click', async () => { u.staticRoutes = u.staticRoutes.filter(x => x.id !== b.dataset.id); await ubus('router.hub', 'del_static_route', { id: b.dataset.id }); toast('已删除静态路由'); loadAll(true); }));
-      document.getElementById('addSr').addEventListener('click', () => modal('添加静态路由', `<input id="srT" class="pill-input" placeholder="目标网段 (如 10.20.0.0)" style="margin-bottom:8px;"/><input id="srM" class="pill-input" value="255.255.255.0" placeholder="子网掩码" style="margin-bottom:8px;"/><input id="srG" class="pill-input" placeholder="下一跳网关 (如 192.168.5.2)" style="margin-bottom:8px;"/><input id="srMet" type="number" class="pill-input" value="10" placeholder="跃点数"/>`, [
+      root.querySelectorAll('.del-sr').forEach(b => b.addEventListener('click', async () => { const r = await callHub('del_static_route', { id: b.dataset.id }); if (r) { toast('已删除静态路由'); loadAll(false); } }));
+      document.getElementById('addSr').addEventListener('click', () => modal('添加静态路由', `<input id="srT" class="pill-input" placeholder="目标网段 (如 10.20.0.0)" style="margin-bottom:8px;"/><input id="srM" class="pill-input" value="255.255.255.0" placeholder="子网掩码" style="margin-bottom:8px;"/><input id="srG" class="pill-input" placeholder="下一跳网关 (如 192.168.8.2)" style="margin-bottom:8px;"/><input id="srMet" type="number" class="pill-input" value="10" placeholder="跃点数"/>`, [
         { text: '取消' }, { text: '保存', primary: true, fn: async () => {
           const t = document.getElementById('srT').value.trim(), g = document.getElementById('srG').value.trim();
           if (!t || !g) { toast('请填写目标网段和网关'); return; }
           const m = document.getElementById('srM').value || '255.255.255.0', met = document.getElementById('srMet').value || '10';
-          await ubus('router.hub', 'add_static_route', { target: t, mask: m, gw: g, metric: met });
-          u.staticRoutes.push({ id: 'sr' + Date.now(), target: t, mask: m, gw: g, iface: 'lan', metric: met });
-          toast('静态路由已写入并生效'); loadAll(true);
+          const r = await callHub('add_static_route', { target: t, mask: m, gw: g, metric: met });
+          if (!r) return;
+          toast('静态路由已写入并生效'); loadAll(false);
         } }
       ]));
       document.getElementById('mcMod').addEventListener('change', e => { u.macCloneMode = e.target.value; render(); });
@@ -1268,8 +1332,10 @@
         if (document.getElementById('mcVal')) u.macCustom = document.getElementById('mcVal').value.trim();
         modal('确认修改 WAN MAC', '修改 WAN 口 MAC 地址会重新连接外网（短暂断网约 5 秒），确定提交吗？', [
           { text: '取消' }, { text: '确认提交', primary: true, fn: async () => {
-            await ubus('router.hub', 'set_mac_clone', { mode: u.macCloneMode, mac: u.macCustom || '' });
+            const r = await callHub('set_mac_clone', { mode: u.macCloneMode, mac: u.macCustom || '' });
+            if (!r) return;
             toast('WAN 口 MAC 克隆设置已生效');
+            loadAll(false);
           } }
         ]);
       });
@@ -1303,12 +1369,12 @@
             <div class="topo-node">
               <div class="topo-circle" style="background:#f0f7ff;border:1.5px solid #91caff;color:var(--zte-blue);font-size:13px;font-weight:600;">${u.meshNodes.length} 台</div>
               <div class="topo-name">已组网子节点</div>
-              <div class="topo-sub" style="color:#16a34a;">全部在线同步</div>
+              <div class="topo-sub" style="color:${u.meshNodes.length?'#16a34a':'var(--text-muted)'};">${u.meshNodes.length ? '全部在线同步' : '单机运行模式'}</div>
             </div>
           </div>
         </div>
         <div class="mesh-grid">
-          ${u.meshNodes.map(nd => `
+          ${u.meshNodes.length ? u.meshNodes.map(nd => `
             <div class="mesh-card">
               <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
                 <span style="font-weight:600;font-size:14px;">${esc(nd.name)}</span>
@@ -1324,7 +1390,7 @@
                 <button class="txt-btn red m-del" data-id="${nd.id}">移除节点</button>
               </div>
             </div>
-          `).join('')}
+          `).join('') : '<div style="grid-column:1/-1;text-align:center;color:var(--text-muted);padding:32px 0;">当前未发现组网子节点（单机模式）</div>'}
         </div>
       `;
       document.getElementById('btnMeshCfg').addEventListener('click', () => { state.nav = 'network'; state.openAcc.network = 'mesh_cfg'; render(); });
@@ -1381,11 +1447,11 @@
       `;
       root.querySelectorAll('[data-dt]').forEach(t => t.addEventListener('click', () => { state.devTab = t.dataset.dt; render(); }));
       root.querySelectorAll('.btn-lim').forEach(b => b.addEventListener('click', () => modal(`设置 ${b.dataset.name} 限速 (EQoS)`, `<input id="eqDn" type="number" class="pill-input" placeholder="下行 Mbps" style="margin-bottom:10px;" value="50"/><input id="eqUp" type="number" class="pill-input" placeholder="上行 Mbps" value="20"/>`, [
-        { text: '取消' }, { text: '应用', primary: true, fn: async () => { await ubus('router.hub', 'add_eqos_dev', { ip: b.dataset.ip, download: document.getElementById('eqDn').value, upload: document.getElementById('eqUp').value, comment: b.dataset.name }); toast('已应用 EQoS 限速'); loadAll(true); } }
+        { text: '取消' }, { text: '应用', primary: true, fn: async () => { const r = await callHub('add_eqos_dev', { ip: b.dataset.ip, download: document.getElementById('eqDn').value, upload: document.getElementById('eqUp').value, comment: b.dataset.name }); if (r) { toast('已应用 EQoS 限速'); loadAll(false); } } }
       ])));
-      root.querySelectorAll('.btn-blk').forEach(b => b.addEventListener('click', async () => { await ubus('router.hub', 'toggle_block_client', { mac: b.dataset.mac, name: b.dataset.name, block: 1 }); toast('已加入黑名单'); loadAll(true); }));
-      root.querySelectorAll('.unblk').forEach(b => b.addEventListener('click', async () => { await ubus('router.hub', 'toggle_block_client', { mac: b.dataset.mac, name: b.dataset.name, block: 0 }); toast('已移出黑名单'); loadAll(true); }));
-      root.querySelectorAll('.btn-wol').forEach(b => b.addEventListener('click', async () => { await ubus('router.hub', 'wake_lan', { mac: b.dataset.mac }); toast('已发送 WOL 唤醒包'); }));
+      root.querySelectorAll('.btn-blk').forEach(b => b.addEventListener('click', async () => { const r = await callHub('toggle_block_client', { mac: b.dataset.mac, name: b.dataset.name, block: 1 }); if (r) { toast('已加入黑名单'); loadAll(false); } }));
+      root.querySelectorAll('.unblk').forEach(b => b.addEventListener('click', async () => { const r = await callHub('toggle_block_client', { mac: b.dataset.mac, name: b.dataset.name, block: 0 }); if (r) { toast('已移出黑名单'); loadAll(false); } }));
+      root.querySelectorAll('.btn-wol').forEach(b => b.addEventListener('click', async () => { const r = await callHub('wake_lan', { mac: b.dataset.mac }); if (r) toast('已发送 WOL 唤醒包'); }));
       return;
     }
 
@@ -1403,7 +1469,7 @@
             <div class="switch-row"><span class="zte-label" style="margin:0;">SPI 状态防火墙</span><label class="switch"><input id="fwSpi" type="checkbox" ${u.spiFw?'checked':''}/><span class="switch-track"></span></label></div>
             <div class="switch-row"><span class="zte-label" style="margin:0;">IPv6 状态防火墙独立开关</span><label class="switch"><input id="fwV6" type="checkbox" ${u.ipv6Fw?'checked':''}/><span class="switch-track"></span></label></div>
             <div class="switch-row"><span class="zte-label" style="margin:0;">DMZ 主机开关</span><label class="switch"><input id="dmzOn" type="checkbox" ${st.dmz_enabled==='1'?'checked':''}/><span class="switch-track"></span></label></div>
-            <div class="zte-field" style="margin-top:12px;"><label class="zte-label">DMZ 目标 IP</label><input id="dmzIp" class="pill-input" value="${esc(st.dmz_ip)}" placeholder="例如 192.168.5.20"/></div>
+            <div class="zte-field" style="margin-top:12px;"><label class="zte-label">DMZ 目标 IP</label><input id="dmzIp" class="pill-input" value="${esc(st.dmz_ip)}" placeholder="例如 192.168.8.20"/></div>
             <div class="submit-wrap" style="margin-bottom:22px;"><button id="svFw" class="pill-btn">提交防火墙与 DMZ</button></div>
             <div class="tbl-wrap"><table><thead><tr><th>端口转发规则</th><th>协议</th><th>外部端口</th><th>内部 IP:端口</th><th>开关</th><th>操作</th></tr></thead><tbody>
               ${(st.port_forwards||[]).map(p => `<tr><td>${esc(p.name)}</td><td>${esc(p.proto)}</td><td>${esc(p.src_dport)}</td><td>${esc(p.dest_ip)}:${esc(p.dest_port)}</td><td><label class="switch"><input type="checkbox" class="pf-tog" data-id="${p.id}" ${p.enabled!=='0'?'checked':''}/><span class="switch-track"></span></label></td><td><button class="txt-btn red del-pf" data-id="${p.id}">删除</button></td></tr>`).join('') || '<tr><td colspan="6" style="text-align:center;color:#999;">暂无端口转发规则</td></tr>'}
@@ -1455,39 +1521,39 @@
       document.getElementById('svSecPwd').addEventListener('click', async () => {
         const p1 = document.getElementById('secPwd1').value, p2 = document.getElementById('secPwd2').value;
         if (!p1 || p1 !== p2) { toast('两次密码不一致'); return; }
-        await ubus('router.hub', 'set_password', { password: p1 }); toast('管理员密码已更新');
+        const r = await callHub('set_password', { password: p1 }); if (r) toast('管理员密码已更新');
       });
       document.getElementById('svFw').addEventListener('click', async () => {
         u.spiFw = document.getElementById('fwSpi').checked; u.ipv6Fw = document.getElementById('fwV6').checked;
-        await ubus('router.hub', 'set_dmz', { enabled: document.getElementById('dmzOn').checked ? 1 : 0, dest_ip: document.getElementById('dmzIp').value });
-        toast('防火墙与 DMZ 配置已提交'); loadAll(true);
+        const r = await callHub('set_dmz', { enabled: document.getElementById('dmzOn').checked ? 1 : 0, dest_ip: document.getElementById('dmzIp').value });
+        if (r) { toast('防火墙与 DMZ 配置已提交'); loadAll(false); }
       });
-      root.querySelectorAll('.pf-tog').forEach(t => t.addEventListener('change', async () => { await ubus('router.hub', 'toggle_portforward_id', { id: t.dataset.id, enabled: t.checked ? 1 : 0 }); toast('端口转发状态已更新'); }));
-      root.querySelectorAll('.del-pf').forEach(b => b.addEventListener('click', async () => { await ubus('router.hub', 'del_portforward', { id: b.dataset.id }); toast('已删除'); loadAll(true); }));
+      root.querySelectorAll('.pf-tog').forEach(t => t.addEventListener('change', async () => { const r = await callHub('toggle_portforward_id', { id: t.dataset.id, enabled: t.checked ? 1 : 0 }); if (r) { toast('端口转发状态已更新'); loadAll(false); } }));
+      root.querySelectorAll('.del-pf').forEach(b => b.addEventListener('click', async () => { const r = await callHub('del_portforward', { id: b.dataset.id }); if (r) { toast('已删除'); loadAll(false); } }));
       document.getElementById('addPf').addEventListener('click', () => modal('新建端口转发', `<input id="fN" class="pill-input" placeholder="规则名" style="margin-bottom:8px;"/><input id="fE" class="pill-input" placeholder="外部端口" style="margin-bottom:8px;"/><input id="fIp" class="pill-input" placeholder="内部 IP" style="margin-bottom:8px;"/><input id="fI" class="pill-input" placeholder="内部端口"/>`, [
-        { text: '取消' }, { text: '保存', primary: true, fn: async () => { await ubus('router.hub', 'add_portforward', { name: document.getElementById('fN').value, proto: 'tcp udp', src_dport: document.getElementById('fE').value, dest_ip: document.getElementById('fIp').value, dest_port: document.getElementById('fI').value }); toast('已添加转发规则'); loadAll(true); } }
+        { text: '取消' }, { text: '保存', primary: true, fn: async () => { const r = await callHub('add_portforward', { name: document.getElementById('fN').value, proto: 'tcp udp', src_dport: document.getElementById('fE').value, dest_ip: document.getElementById('fIp').value, dest_port: document.getElementById('fI').value }); if (r) { toast('已添加转发规则'); loadAll(false); } } }
       ]));
       document.getElementById('goBlk').addEventListener('click', () => { state.nav = 'devices'; state.devTab = 'blacklist'; render(); });
       document.getElementById('svAl').addEventListener('click', () => {
         u.antiLeech = document.getElementById('alSw').checked; u.antiLeechMode = document.getElementById('alMode').value; u.antiLeechNotify = document.getElementById('alNoti').checked;
-        toast('防蹭网设置已提交');
+        toast('黑名单封禁已实时生效，白名单模式请在 LuCI 配置');
       });
-      root.querySelectorAll('.del-pr').forEach(b => b.addEventListener('click', async () => { await ubus('router.hub', 'del_parent_rule', { id: b.dataset.id }); toast('已删除'); loadAll(true); }));
+      root.querySelectorAll('.del-pr').forEach(b => b.addEventListener('click', async () => { const r = await callHub('del_parent_rule', { id: b.dataset.id }); if (r) { toast('已删除'); loadAll(false); } }));
       document.getElementById('addPr').addEventListener('click', () => modal('添加 LAN 侧时段管控', `<input id="pN" class="pill-input" placeholder="规则名" style="margin-bottom:8px;"/><input id="pM" class="pill-input" placeholder="MAC 地址" style="margin-bottom:8px;"/><input id="pS" class="pill-input" value="22:00:00" style="margin-bottom:8px;"/><input id="pE" class="pill-input" value="07:00:00"/>`, [
-        { text: '取消' }, { text: '保存', primary: true, fn: async () => { await ubus('router.hub', 'add_parent_rule', { name: document.getElementById('pN').value, mac: document.getElementById('pM').value, start_time: document.getElementById('pS').value, stop_time: document.getElementById('pE').value, weekdays: 'Mon Tue Wed Thu Fri Sat Sun' }); toast('已添加管控规则'); loadAll(true); } }
+        { text: '取消' }, { text: '保存', primary: true, fn: async () => { const r = await callHub('add_parent_rule', { name: document.getElementById('pN').value, mac: document.getElementById('pM').value, start_time: document.getElementById('pS').value, stop_time: document.getElementById('pE').value, weekdays: 'Mon Tue Wed Thu Fri Sat Sun' }); if (r) { toast('已添加管控规则'); loadAll(false); } } }
       ]));
       document.getElementById('svLs').addEventListener('click', async () => {
         u.remoteWeb = document.getElementById('lsWeb').checked; u.remotePort = document.getElementById('lsWebP').value;
         u.sshOn = document.getElementById('lsSsh').checked; u.sshPort = document.getElementById('lsSshP').value;
         u.sshLanOnly = document.getElementById('lsSshLan').checked; u.wanDropPing = document.getElementById('lsPing').checked;
-        await ubus('router.hub', 'set_local_services', { ssh_on: u.sshOn ? 1 : 0, ssh_port: String(u.sshPort||'22'), ssh_lan_only: u.sshLanOnly ? 1 : 0, wan_drop_ping: u.wanDropPing ? 1 : 0 });
-        toast('本地服务控制策略已应用');
+        const r = await callHub('set_local_services', { ssh_on: u.sshOn ? 1 : 0, ssh_port: String(u.sshPort||'22'), ssh_lan_only: u.sshLanOnly ? 1 : 0, wan_drop_ping: u.wanDropPing ? 1 : 0 });
+        if (r) { toast('本地服务控制策略已应用'); loadAll(false); }
       });
       document.getElementById('svAlg').addEventListener('click', () => {
         u.algSip = document.getElementById('algSip').checked; u.algFtp = document.getElementById('algFtp').checked;
         u.algRtsp = document.getElementById('algRtsp').checked; u.algPptp = document.getElementById('algPptp').checked;
         u.algL2tp = document.getElementById('algL2tp').checked; u.algIpsec = document.getElementById('algIpsec').checked;
-        toast('ALG 透传配置已提交');
+        toast('当前为预览选项，ALG 需安装对应内核模块后在 LuCI 配置');
       });
       return;
     }
@@ -1570,33 +1636,36 @@
       document.getElementById('svDdns').addEventListener('click', () => {
         u.ddnsOn = document.getElementById('ddOn').checked; u.ddnsProv = document.getElementById('ddProv').value;
         u.ddnsDom = document.getElementById('ddDom').value; u.ddnsUser = document.getElementById('ddUsr').value; u.ddnsInterval = document.getElementById('ddInt').value;
-        toast('DDNS 配置已提交');
+        toast('当前为预览选项，DDNS 请安装 luci-app-ddns 后在 LuCI 配置');
       });
-      document.getElementById('svUpnp').addEventListener('click', async () => { await ubus('router.hub', 'toggle_upnp', { enabled: document.getElementById('upnpSw').checked ? 1 : 0 }); toast('UPnP 设置已生效'); loadAll(true); });
-      document.getElementById('svQos').addEventListener('click', async () => { await ubus('router.hub', 'set_eqos', { enabled: document.getElementById('eqOn').checked ? 1 : 0, download: document.getElementById('eqD').value, upload: document.getElementById('eqU').value }); toast('QoS 限速已保存'); loadAll(true); });
-      root.querySelectorAll('.del-eq').forEach(b => b.addEventListener('click', async () => { await ubus('router.hub', 'del_eqos_dev', { id: b.dataset.id }); toast('已移除设备限速'); loadAll(true); }));
+      document.getElementById('svUpnp').addEventListener('click', async () => { const r = await callHub('toggle_upnp', { enabled: document.getElementById('upnpSw').checked ? 1 : 0 }); if (r) { toast('UPnP 设置已生效'); loadAll(false); } });
+      document.getElementById('svQos').addEventListener('click', async () => { const r = await callHub('set_eqos', { enabled: document.getElementById('eqOn').checked ? 1 : 0, download: document.getElementById('eqD').value, upload: document.getElementById('eqU').value }); if (r) { toast('QoS 限速已保存'); loadAll(false); } });
+      root.querySelectorAll('.del-eq').forEach(b => b.addEventListener('click', async () => { const r = await callHub('del_eqos_dev', { id: b.dataset.id }); if (r) { toast('已移除设备限速'); loadAll(false); } }));
       document.getElementById('svIptv').addEventListener('click', () => {
         u.igmpOn = document.getElementById('igmpSw').checked; u.igmpVer = document.getElementById('igmpV').value;
         u.iptvOn = document.getElementById('iptvSw').checked; u.iptvVlan = Number(document.getElementById('iptvVl').value)||45; u.iptvPort = document.getElementById('iptvPt').value;
-        toast('组播/IPTV 配置已提交');
+        toast('当前为预览选项，组播/IPTV 请在原生 LuCI 网络接口中配置');
       });
       document.getElementById('svPlg').addEventListener('click', async () => {
-        await ubus('router.hub', 'toggle_passwall2', { enabled: document.getElementById('pwSw').checked ? 1 : 0 });
-        await ubus('router.hub', 'set_dnsproxy', { enabled: document.getElementById('dpSw').checked ? 1 : 0, port: Number(st.dnsproxy_port)||5453, upstream: document.getElementById('dpUp').value });
-        toast('插件配置已应用'); loadAll(true);
+        const r1 = await callHub('toggle_passwall2', { enabled: document.getElementById('pwSw').checked ? 1 : 0 });
+        if (!r1) return;
+        const r2 = await callHub('set_dnsproxy', { enabled: document.getElementById('dpSw').checked ? 1 : 0, port: Number(st.dnsproxy_port)||5453, upstream: document.getElementById('dpUp').value });
+        if (!r2) return;
+        toast('插件配置已应用'); loadAll(false);
       });
       document.getElementById('wolPick').addEventListener('change', e => { if (e.target.value) document.getElementById('wolMac').value = e.target.value; });
       document.getElementById('doWol').addEventListener('click', async () => {
         const mac = document.getElementById('wolMac').value.trim();
         if (!mac) { toast('请输入或选择目标 MAC 地址'); return; }
-        await ubus('router.hub', 'wake_lan', { mac }); toast('已发送 WOL 魔术包至 ' + mac);
+        const r = await callHub('wake_lan', { mac }); if (r) toast('已发送 WOL 魔术包至 ' + mac);
       });
       return;
     }
 
     // 8. 诊断 (4 个完整子菜单)
     if (n === 'diag') {
-      const filteredLogs = u.logLevel === 'all' ? state.logsText : state.logsText.split('\n').filter(l => l.includes(`[${u.logLevel}]`)).join('\n') || '该级别下暂无日志';
+      const logRe = u.logLevel === 'INFO' ? /(\.info\b|\[INFO\])/i : (u.logLevel === 'WARN' ? /(\.warn\b|\.err\b|\.crit\b|\[WARN\])/i : null);
+      const filteredLogs = !logRe ? (state.logsText || '暂无日志') : (state.logsText.split('\n').filter(l => logRe.test(l)).join('\n') || '该级别下暂无日志');
       root.innerHTML = accShell('diag', [
         { id: 'ping', title: 'Ping 诊断', render: () => `
           <div class="zte-form">
@@ -1606,7 +1675,7 @@
           </div>` },
         { id: 'trace', title: 'Traceroute 路由追踪', render: () => `
           <div class="zte-form">
-            <div class="zte-field"><label class="zte-label">目标主机 / 域名</label><input id="trHost" class="pill-input" value="www.zte.com.cn"/></div>
+            <div class="zte-field"><label class="zte-label">目标主机 / 域名</label><input id="trHost" class="pill-input" value="223.5.5.5"/></div>
             <div class="submit-wrap" style="margin-bottom:16px;"><button id="runTrace" class="pill-btn">开始追踪</button></div>
             <pre style="background:#f6f8fb;border:1px solid var(--border-light);padding:12px;border-radius:8px;font-size:12.5px;overflow-x:auto;">${esc(state.traceOut)}</pre>
           </div>` },
@@ -1632,19 +1701,20 @@
       document.getElementById('runPing').addEventListener('click', async () => {
         const host = document.getElementById('dgHost').value || '223.5.5.5';
         state.diagOut = `正在 Ping ${host}...`; render();
-        const r = await ubus('router.hub', 'ping_test', { host });
-        state.diagOut = r.output || JSON.stringify(r); render();
+        const r = await callHub('ping_test', { host });
+        state.diagOut = r ? (r.output || JSON.stringify(r)) : 'Ping 执行失败'; render();
       });
       document.getElementById('runTrace').addEventListener('click', async () => {
         const h = document.getElementById('trHost').value.trim() || '223.5.5.5';
         state.traceOut = `正在追踪路由 ${h} ...`; render();
-        const r = await ubus('router.hub', 'trace_test', { host: h });
-        state.traceOut = r.output || JSON.stringify(r); render(); toast('路由追踪完成');
+        const r = await callHub('trace_test', { host: h });
+        state.traceOut = r ? (r.output || JSON.stringify(r)) : 'Traceroute 执行失败'; render();
+        if (r) toast('路由追踪完成');
       });
       document.getElementById('runDns').addEventListener('click', async () => {
         state.dnsOut = '正在测试 DNS 解析...'; render();
-        const r = await ubus('router.hub', 'test_dns', {});
-        state.dnsOut = r.output || JSON.stringify(r); render();
+        const r = await callHub('test_dns', {});
+        state.dnsOut = r ? (r.output || JSON.stringify(r)) : 'DNS 测试失败'; render();
       });
       document.getElementById('logLv').addEventListener('change', e => { u.logLevel = e.target.value; render(); });
       document.getElementById('btnRefLog').addEventListener('click', async () => { await loadDiagTables(); toast('已刷新系统日志'); });
@@ -1721,7 +1791,7 @@
           <div class="zte-form">
             <div class="zte-status-bar">
               <span>当前路由器时间</span>
-              <div class="status-right"><span>${new Date().toLocaleString('zh-CN', { hour12: false })}</span><button class="refresh-pill" id="btnSyncTime">同步本机</button></div>
+              <div class="status-right"><span>${esc(st.sys_time && st.sys_time !== '--' ? st.sys_time : new Date().toLocaleString('zh-CN', { hour12: false }))}</span><button class="refresh-pill" id="btnSyncTime">同步本机</button></div>
             </div>
             <div class="zte-field"><label class="zte-label">时区设置</label>
               <select id="tTz" class="pill-select">
@@ -1759,51 +1829,53 @@
           </div>` }
       ]);
       bindAccHeaders(root);
-      document.getElementById('svHost').addEventListener('click', async () => { await ubus('router.hub', 'set_hostname', { hostname: document.getElementById('sHost').value.trim() }); toast('主机名已更新'); loadAll(true); });
+      document.getElementById('svHost').addEventListener('click', async () => { const r = await callHub('set_hostname', { hostname: document.getElementById('sHost').value.trim() }); if (r) { toast('主机名已更新'); loadAll(false); } });
       document.getElementById('svLed').addEventListener('click', async () => {
         u.ledNightOff = document.getElementById('sLedNt').checked;
-        await ubus('router.hub', 'toggle_led', { enabled: document.getElementById('sLed').checked ? 1 : 0 });
-        await ubus('router.hub', 'set_fan', { preset: document.getElementById('sFan').value });
-        toast('指示灯与风扇设置已提交'); loadAll(true);
+        const r1 = await callHub('toggle_led', { enabled: document.getElementById('sLed').checked ? 1 : 0 });
+        if (!r1) return;
+        const r2 = await callHub('set_fan', { preset: document.getElementById('sFan').value });
+        if (!r2) return;
+        toast('指示灯与风扇设置已提交'); loadAll(false);
       });
       document.getElementById('svAr').addEventListener('click', async () => {
-        await ubus('router.hub', 'set_auto_reboot', { enabled: document.getElementById('sAr').checked ? 1 : 0, day: '*', hour: Number(document.getElementById('arHr').value)||4, minute: Number(document.getElementById('arMn').value)||0 });
-        toast('定时重启已保存'); loadAll(true);
+        const r = await callHub('set_auto_reboot', { enabled: document.getElementById('sAr').checked ? 1 : 0, day: '*', hour: Number(document.getElementById('arHr').value)||4, minute: Number(document.getElementById('arMn').value)||0 });
+        if (r) { toast('定时重启已保存'); loadAll(false); }
       });
-      document.getElementById('doReb').addEventListener('click', () => modal('确认重启', '确定要重启 OpenWrt 路由器吗？', [{ text: '取消' }, { text: '确认重启', primary: true, fn: async () => { await ubus('router.hub', 'reboot', {}); toast('路由器正在重启...'); } }]));
+      document.getElementById('doReb').addEventListener('click', () => modal('确认重启', '确定要重启 OpenWrt 路由器吗？', [{ text: '取消' }, { text: '确认重启', primary: true, fn: async () => { const r = await callHub('reboot', {}); if (r) toast('路由器正在重启...'); } }]));
       document.getElementById('doFac').addEventListener('click', () => modal('恢复出厂设置', '此操作将清除自定义网络配置并重启路由器，确定继续吗？', [{ text: '取消' }, { text: '确认恢复', primary: true, fn: () => toast('请在 OpenWrt 终端执行 firstboot 或在 LuCI 确认恢复') }]));
       document.getElementById('btnChkFw').addEventListener('click', () => {
         u.fwChecking = true; render();
-        setTimeout(() => { u.fwChecking = false; u.fwCheckMsg = `检测完成（${new Date().toLocaleTimeString('zh-CN',{hour12:false})}）：当前已是最新版本`; toast('检测完成：已是最新版本'); render(); }, 900);
+        setTimeout(() => { u.fwChecking = false; u.fwCheckMsg = `检测完成（${new Date().toLocaleTimeString('zh-CN',{hour12:false})}）：当前运行 ${st.fw_desc}`; toast('已检查当前版本信息'); render(); }, 600);
       });
       document.getElementById('fwFile').addEventListener('change', e => { u.fwFileName = e.target.files[0] ? e.target.files[0].name : ''; render(); });
       document.getElementById('btnDoUp').addEventListener('click', () => {
         u.fwKeepCfg = document.getElementById('fwKeep').checked;
         if (!u.fwFileName) { toast('请先选择本地固件文件'); return; }
-        modal('确认本地升级', `即将刷写固件 <b>${esc(u.fwFileName)}</b>（${u.fwKeepCfg?'保留配置':'清除配置'}），升级期间请勿断电。`, [{ text: '取消' }, { text: '开始刷写', primary: true, fn: () => toast('已校验固件头，请前往 LuCI 刷写接口执行最终写入') }]);
+        modal('确认本地升级', `即将刷写固件 <b>${esc(u.fwFileName)}</b>（${u.fwKeepCfg?'保留配置':'清除配置'}），升级期间请勿断电。`, [{ text: '取消' }, { text: '前往 LuCI 刷写', primary: true, fn: () => { location.href = '/cgi-bin/luci/admin/system/flash'; } }]);
       });
       document.getElementById('btnExpCfg').addEventListener('click', () => {
         const blob = new Blob([JSON.stringify({ hostname: st.hostname, cfg: state.cfg, uiOpts: state.uiOpts }, null, 2)], { type: 'application/json' });
-        const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'zte-openwrt-backup.json'; a.click();
-        toast('已导出配置文件 zte-openwrt-backup.json');
+        const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'mt3600be-backup.json'; a.click();
+        toast('已导出配置文件 mt3600be-backup.json');
       });
       document.getElementById('bkFile').addEventListener('change', e => { u.bkFileName = e.target.files[0] ? e.target.files[0].name : ''; render(); });
       document.getElementById('btnImpCfg').addEventListener('click', () => {
         if (!u.bkFileName) { toast('请先选择配置备份文件'); return; }
-        toast(`已加载备份 ${u.bkFileName}，配置已恢复`);
+        toast('完整配置恢复请前往原生 LuCI -> 系统 -> 备份与升级');
       });
       document.getElementById('btnSyncTime').addEventListener('click', async () => {
-        await ubus('router.hub', 'sync_time', { epoch: Math.floor(Date.now() / 1000) });
-        toast('已将浏览器本机时间同步至路由器'); loadAll(true);
+        const r = await callHub('sync_time', { epoch: Math.floor(Date.now() / 1000) });
+        if (r) { toast('已将浏览器本机时间同步至路由器'); loadAll(false); }
       });
       document.getElementById('svTime').addEventListener('click', async () => {
         u.tz = document.getElementById('tTz').value; u.ntpOn = document.getElementById('tNtp').checked;
         u.ntp1 = document.getElementById('tN1').value; u.ntp2 = document.getElementById('tN2').value;
-        await ubus('router.hub', 'set_ntp', { enabled: u.ntpOn ? 1 : 0, server1: u.ntp1, server2: u.ntp2 });
-        toast('时间与 NTP 配置已保存生效');
+        const r = await callHub('set_ntp', { enabled: u.ntpOn ? 1 : 0, tz: u.tz, server1: u.ntp1, server2: u.ntp2 });
+        if (r) { toast('时间与 NTP 配置已保存生效'); loadAll(false); }
       });
       document.getElementById('btnRefArp').addEventListener('click', async () => { await loadDiagTables(); toast('已刷新 MAC 信息表'); });
-      document.getElementById('svSysV6').addEventListener('click', async () => { await ubus('router.hub', 'set_ipv6', { enabled: document.getElementById('sysV6').checked ? 1 : 0, filter_aaaa: Number(cg.lan.filter_aaaa)||1 }); toast('IPv6 开关已更新'); loadAll(true); });
+      document.getElementById('svSysV6').addEventListener('click', async () => { const r = await callHub('set_ipv6', { enabled: document.getElementById('sysV6').checked ? 1 : 0, filter_aaaa: cg.lan.filter_aaaa === '0' ? 0 : 1 }); if (r) { toast('IPv6 开关已更新'); loadAll(false); } });
       document.getElementById('btnRefRt').addEventListener('click', async () => { await loadDiagTables(); toast('已刷新系统路由表'); });
     }
   }
@@ -1811,7 +1883,7 @@
   function render() { renderNav(); renderMain(); }
 
   document.getElementById('btnReboot').addEventListener('click', () => modal('重启路由器', '确定要立即重启路由器吗？', [
-    { text: '取消' }, { text: '确定', primary: true, fn: async () => { await ubus('router.hub', 'reboot', {}); toast('路由器正在重启...'); } }
+    { text: '取消' }, { text: '确定', primary: true, fn: async () => { const r = await callHub('reboot', {}); if (r) toast('路由器正在重启...'); } }
   ]));
   document.getElementById('btnLogout').addEventListener('click', () => { sid = ''; try { sessionStorage.removeItem('zte_ubus_sid'); } catch (e) {} showLogin(); });
   document.getElementById('loginSubmit').addEventListener('click', doLogin);
