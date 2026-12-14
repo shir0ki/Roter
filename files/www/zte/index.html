@@ -3,15 +3,15 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>GL-MT3600BE · 中兴风格路由管理</title>
+<title>GL-MT3600BE · 中兴风格 Wi-Fi 7 路由管理</title>
 <style>
 :root {
-  --bg: #f4f6fa;
+  --bg: #f3f6fb;
   --surface: #ffffff;
   --surface-sub: #f8fafd;
-  --border: #e6ecf5;
+  --border: #e5ecf4;
   --border-light: #eff3f8;
-  --text: #1b2432;
+  --text: #182230;
   --text-2: #4e5969;
   --muted: #86909c;
   --blue: #0075ff;
@@ -19,10 +19,12 @@
   --cyan: #00b4d8;
   --green: #00b42a;
   --green-soft: #e8ffea;
+  --amber: #f59e0b;
+  --amber-soft: #fff7e6;
   --red: #f53f3f;
   --red-soft: #ffece8;
-  --shadow: 0 4px 20px rgba(16, 38, 92, 0.045);
-  --shadow-lg: 0 16px 42px rgba(0, 117, 255, 0.12);
+  --shadow: 0 4px 18px rgba(15, 35, 95, 0.045);
+  --shadow-lg: 0 18px 46px rgba(0, 117, 255, 0.12);
 }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 body {
@@ -34,7 +36,7 @@ button, input, select { font-family: inherit; }
 
 @keyframes flowDash { to { stroke-dashoffset: -24; } }
 @keyframes pulseGlow { 0%,100% { opacity: .55; transform: scale(1); } 50% { opacity: 1; transform: scale(1.06); } }
-@keyframes fadeIn { from { opacity: 0; transform: translateY(5px); } to { opacity: 1; transform: translateY(0); } }
+@keyframes fadeIn { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
 .flow-line { stroke-dasharray: 6 6; animation: flowDash 1.1s linear infinite; }
 .pulse-dot { animation: pulseGlow 2.2s ease-in-out infinite; transform-origin: center; }
 
@@ -44,9 +46,8 @@ button, input, select { font-family: inherit; }
   background: linear-gradient(145deg, #e7f1ff 0%, #f5f8fd 52%, #ebf4ff 100%);
 }
 .login-card {
-  width: 100%; max-width: 408px; background: #fff; border-radius: 20px;
-  padding: 40px 36px 34px; box-shadow: var(--shadow-lg); border: 1px solid #e5eefb;
-  animation: fadeIn .3s ease;
+  width: 100%; max-width: 404px; background: #fff; border-radius: 20px;
+  padding: 40px 36px 34px; box-shadow: var(--shadow-lg); border: 1px solid #e5eefb; animation: fadeIn .3s ease;
 }
 .field { margin-bottom: 15px; }
 .field label { display: block; font-size: 12px; color: var(--text-2); margin-bottom: 6px; font-weight: 600; }
@@ -63,7 +64,7 @@ button, input, select { font-family: inherit; }
   cursor: pointer; transition: .16s; text-decoration: none; white-space: nowrap;
 }
 .btn:hover { border-color: var(--blue); color: var(--blue); }
-.btn-pri { background: linear-gradient(135deg, #0075ff, #1a8cff); border-color: transparent; color: #fff; box-shadow: 0 4px 12px rgba(0,117,255,0.22); }
+.btn-pri { background: linear-gradient(135deg, #0075ff, #1a8cff); border-color: transparent; color: #fff; box-shadow: 0 4px 12px rgba(0,117,255,0.2); }
 .btn-pri:hover { opacity: .92; color: #fff; }
 .btn-act { background: var(--blue-soft); border-color: var(--blue); color: var(--blue); }
 .btn-danger { color: var(--red); border-color: #ffd6d0; background: #fff7f6; }
@@ -71,108 +72,122 @@ button, input, select { font-family: inherit; }
 .btn-sm { height: 30px; padding: 0 12px; font-size: 12px; border-radius: 8px; }
 .btn-lg { height: 44px; width: 100%; font-size: 15px; border-radius: 11px; }
 
-/* Header (1:1 ZTE 6-Menu Top Bar) */
+/* Latest ZTE Wi-Fi 7 App Shell (Fixed Left Sidebar + Top Slim Bar) */
 #app-view { display: none; min-height: 100vh; }
-.hdr {
-  position: sticky; top: 0; z-index: 40; height: 64px; background: rgba(255,255,255,0.97);
+.shell { display: flex; min-height: 100vh; }
+.sidebar {
+  width: 224px; background: var(--surface); border-right: 1px solid var(--border);
+  position: fixed; inset: 0 auto 0 0; z-index: 40;
+  display: flex; flex-direction: column; padding: 18px 12px 16px;
+}
+.brand {
+  display: flex; align-items: center; gap: 10px; padding: 4px 10px 18px;
+  border-bottom: 1px solid var(--border-light); margin-bottom: 12px;
+}
+.zte-logo {
+  width: 36px; height: 36px; border-radius: 10px;
+  background: linear-gradient(135deg, #0075ff, #00b4d8); color: #fff;
+  font-weight: 900; font-size: 13px; letter-spacing: .5px;
+  display: flex; align-items: center; justify-content: center; flex-shrink: 0;
+}
+.brand-title { font-size: 15px; font-weight: 800; line-height: 1.2; }
+.brand-sub { font-size: 11px; color: var(--muted); margin-top: 2px; }
+.nav-list { display: flex; flex-direction: column; gap: 4px; flex: 1; }
+.nav-item {
+  position: relative; display: flex; align-items: center; gap: 11px;
+  height: 44px; padding: 0 14px; border-radius: 11px; border: none;
+  background: transparent; color: var(--text-2); font-size: 14px; font-weight: 600;
+  cursor: pointer; text-align: left; transition: .16s;
+}
+.nav-item:hover { background: var(--surface-sub); color: var(--blue); }
+.nav-item.active { background: var(--blue-soft); color: var(--blue); }
+.nav-item.active::before {
+  content: ""; position: absolute; left: 0; top: 10px; bottom: 10px; width: 3.5px;
+  border-radius: 0 4px 4px 0; background: var(--blue);
+}
+.side-foot { border-top: 1px solid var(--border-light); padding-top: 12px; display: flex; flex-direction: column; gap: 8px; }
+
+/* Right Content Area */
+.content-wrap { flex: 1; margin-left: 224px; display: flex; flex-direction: column; min-width: 0; }
+.topbar {
+  position: sticky; top: 0; z-index: 30; height: 60px; background: rgba(255,255,255,0.95);
   backdrop-filter: blur(10px); border-bottom: 1px solid var(--border);
-  display: flex; align-items: center; justify-content: space-between; padding: 0 24px; gap: 12px;
+  display: flex; align-items: center; justify-content: space-between; padding: 0 28px; gap: 12px;
 }
-.hdr-brand { display: flex; align-items: center; gap: 10px; flex-shrink: 0; }
-.zte-badge {
-  height: 28px; padding: 0 10px; border-radius: 7px;
-  background: linear-gradient(135deg, #0075ff, #00a6ff); color: #fff;
-  font-weight: 900; font-size: 13px; letter-spacing: .8px;
-  display: inline-flex; align-items: center;
+.topbar-l { display: flex; align-items: center; gap: 12px; }
+.page-h { font-size: 17px; font-weight: 700; margin: 0; }
+.topbar-r { display: flex; align-items: center; gap: 8px; }
+.spd-chip {
+  display: inline-flex; align-items: center; gap: 8px; height: 30px; padding: 0 12px;
+  border-radius: 999px; background: var(--surface-sub); border: 1px solid var(--border);
+  font-size: 12px; font-weight: 700;
 }
-.hdr-model { font-size: 14px; font-weight: 700; color: var(--text); }
-.hdr-nav { display: flex; align-items: center; gap: 2px; height: 100%; }
-.hdr-tab {
-  position: relative; height: 100%; padding: 0 16px; border: none; background: transparent;
-  color: var(--text-2); font-size: 14px; font-weight: 600; cursor: pointer; transition: .18s;
-  display: inline-flex; align-items: center; white-space: nowrap;
+
+.main { max-width: 1120px; width: 100%; margin: 0 auto; padding: 20px 26px 56px; }
+.panel { display: none; flex-direction: column; gap: 18px; animation: fadeIn .18s ease; }
+.panel.active { display: flex; }
+
+/* Horizontal Sub-Tab Bar (Latest ZTE Wi-Fi 7 Style) */
+.subtabs {
+  display: flex; align-items: center; gap: 6px; border-bottom: 1px solid var(--border);
+  padding-bottom: 0; margin-bottom: 2px; overflow-x: auto;
 }
-.hdr-tab:hover { color: var(--blue); }
-.hdr-tab.active { color: var(--blue); }
-.hdr-tab.active::after {
-  content: ""; position: absolute; left: 14px; right: 14px; bottom: 0; height: 3px;
+.stab {
+  position: relative; padding: 10px 16px; border: none; background: transparent;
+  color: var(--text-2); font-size: 14px; font-weight: 600; cursor: pointer;
+  white-space: nowrap; transition: .16s;
+}
+.stab:hover { color: var(--blue); }
+.stab.active { color: var(--blue); }
+.stab.active::after {
+  content: ""; position: absolute; left: 12px; right: 12px; bottom: 0; height: 2.5px;
   border-radius: 3px 3px 0 0; background: var(--blue);
 }
-.hdr-actions { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
-.icon-btn {
-  display: inline-flex; align-items: center; gap: 5px; height: 32px; padding: 0 11px;
-  border-radius: 8px; border: 1px solid var(--border); background: #fff;
-  color: var(--text-2); font-size: 12px; font-weight: 600; cursor: pointer; text-decoration: none; transition: .16s;
-}
-.icon-btn:hover { border-color: var(--blue); color: var(--blue); background: var(--blue-soft); }
+.spane { display: none; flex-direction: column; gap: 16px; animation: fadeIn .18s ease; }
+.spane.active { display: flex; }
 
-/* Container & Layout */
-.main { max-width: 1180px; margin: 0 auto; padding: 24px 20px 64px; }
-.panel { display: none; flex-direction: column; gap: 18px; animation: fadeIn .2s ease; }
-.panel.active { display: flex; }
-.card { background: var(--surface); border: 1px solid var(--border); border-radius: 16px; padding: 22px 24px; box-shadow: var(--shadow); }
+/* Cards & Components */
+.card { background: var(--surface); border: 1px solid var(--border); border-radius: 16px; padding: 20px 22px; box-shadow: var(--shadow); }
 .card-hd { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 16px; flex-wrap: wrap; }
-.card-title { font-size: 15px; font-weight: 700; margin: 0; color: var(--text); }
+.card-title { font-size: 15px; font-weight: 700; margin: 0; }
 .sub { font-size: 12px; color: var(--muted); }
-
-/* ZTE Left Sub-menu Layout */
-.split-layout { display: grid; grid-template-columns: 216px 1fr; gap: 18px; align-items: start; }
-.sub-nav {
-  background: var(--surface); border: 1px solid var(--border); border-radius: 16px;
-  padding: 10px; box-shadow: var(--shadow); display: flex; flex-direction: column; gap: 4px;
-}
-.sub-group-title { font-size: 11px; font-weight: 700; color: var(--muted); padding: 8px 12px 4px; letter-spacing: .5px; }
-.sub-tab {
-  display: flex; align-items: center; justify-content: space-between;
-  padding: 10px 14px; border-radius: 10px; border: none; background: transparent;
-  color: var(--text-2); font-size: 13px; font-weight: 600; text-align: left; cursor: pointer; transition: .15s;
-}
-.sub-tab:hover { background: var(--surface-sub); color: var(--blue); }
-.sub-tab.active { background: var(--blue-soft); color: var(--blue); }
-.sub-panel { display: none; flex-direction: column; gap: 16px; animation: fadeIn .18s ease; }
-.sub-panel.active { display: flex; }
+.pill { display: inline-flex; align-items: center; padding: 3px 10px; border-radius: 999px; font-size: 12px; font-weight: 600; }
+.pill-ok { background: var(--green-soft); color: var(--green); }
+.pill-off { background: var(--red-soft); color: var(--red); }
+.pill-blue { background: var(--blue-soft); color: var(--blue); }
+.pill-warn { background: var(--amber-soft); color: var(--amber); }
 
 /* Topology */
 .topo-wrap { background: var(--surface); border: 1px solid var(--border); border-radius: 18px; box-shadow: var(--shadow); overflow: hidden; }
 .topo-stage {
-  padding: 30px 26px 24px;
+  padding: 28px 24px 22px;
   background: radial-gradient(circle at 50% 45%, rgba(0,117,255,0.07) 0%, rgba(255,255,255,0) 62%);
-  display: grid; grid-template-columns: 1fr 140px 1.15fr 140px 1fr; align-items: center; gap: 8px;
+  display: grid; grid-template-columns: 1fr 130px 1.15fr 130px 1fr; align-items: center; gap: 8px;
 }
 .topo-node { display: flex; flex-direction: column; align-items: center; text-align: center; padding: 14px 10px; border-radius: 16px; cursor: pointer; transition: .2s; border: 1px solid transparent; }
 .topo-node:hover { background: var(--blue-soft); border-color: rgba(0,117,255,0.2); transform: translateY(-2px); }
-.topo-circle { width: 66px; height: 66px; border-radius: 50%; background: var(--blue-soft); border: 1px solid rgba(0,117,255,0.18); display: flex; align-items: center; justify-content: center; margin-bottom: 10px; position: relative; }
-.topo-circle-main { width: 80px; height: 80px; background: linear-gradient(145deg, #0075ff, #1da1ff); border: none; box-shadow: 0 12px 28px rgba(0, 117, 255, 0.28); }
-.topo-status-dot { position: absolute; right: 2px; bottom: 2px; width: 14px; height: 14px; border-radius: 50%; border: 2.5px solid #fff; background: var(--green); }
-.topo-status-dot.off { background: var(--red); }
-.topo-name { font-size: 15px; font-weight: 700; }
-.topo-meta { font-size: 12px; color: var(--muted); margin-top: 3px; }
-.topo-link { display: flex; flex-direction: column; align-items: center; gap: 6px; }
-.topo-spd { font-size: 12px; font-weight: 700; color: var(--blue); white-space: nowrap; }
-.topo-spd-up { color: var(--cyan); }
-.topo-strip { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); border-top: 1px solid var(--border-light); background: #fafcff; }
-.strip-cell { padding: 13px 20px; border-right: 1px solid var(--border-light); display: flex; align-items: center; justify-content: space-between; }
+.topo-circle { width: 64px; height: 64px; border-radius: 50%; background: var(--blue-soft); border: 1px solid rgba(0,117,255,0.18); display: flex; align-items: center; justify-content: center; margin-bottom: 10px; position: relative; }
+.topo-circle-main { width: 78px; height: 78px; background: linear-gradient(145deg, #0075ff, #1da1ff); border: none; box-shadow: 0 12px 26px rgba(0, 117, 255, 0.26); }
+.topo-dot { position: absolute; right: 2px; bottom: 2px; width: 13px; height: 13px; border-radius: 50%; border: 2.5px solid #fff; background: var(--green); }
+.topo-dot.off { background: var(--red); }
+.topo-link { display: flex; flex-direction: column; align-items: center; gap: 5px; }
+.topo-strip { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); border-top: 1px solid var(--border-light); background: #fafcff; }
+.strip-cell { padding: 12px 18px; border-right: 1px solid var(--border-light); display: flex; align-items: center; justify-content: space-between; }
 .strip-cell:last-child { border-right: none; }
-.strip-val { font-size: 14px; font-weight: 700; }
 
-/* Components */
-.grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(330px, 1fr)); gap: 18px; }
-.grid-4 { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 14px; }
-.tile { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 16px 18px; box-shadow: var(--shadow); display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-.tile-l { display: flex; align-items: center; gap: 12px; }
-.tile-ico { width: 38px; height: 38px; border-radius: 11px; background: var(--blue-soft); color: var(--blue); display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+.grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 16px; }
+.grid-4 { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px; }
+.tile { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 15px 16px; box-shadow: var(--shadow); display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.tile-l { display: flex; align-items: center; gap: 11px; }
+.tile-ico { width: 36px; height: 36px; border-radius: 10px; background: var(--blue-soft); color: var(--blue); display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
 .switch { position: relative; width: 44px; height: 24px; border-radius: 999px; border: none; background: #cfd7e3; cursor: pointer; transition: .22s; flex-shrink: 0; }
 .switch::after { content: ""; position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%; background: #fff; box-shadow: 0 2px 4px rgba(0,0,0,0.16); transition: .22s; }
 .switch.on { background: var(--blue); }
 .switch.on::after { left: 23px; }
 .port-row { display: flex; gap: 12px; flex-wrap: wrap; }
 .port-card { flex: 1; min-width: 170px; padding: 14px 16px; border-radius: 12px; border: 1px solid var(--border); background: var(--surface-sub); display: flex; align-items: center; gap: 12px; }
-.port-svg-wrap { width: 44px; height: 38px; border-radius: 9px; background: #e8eef6; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+.port-svg-wrap { width: 42px; height: 36px; border-radius: 9px; background: #e8eef6; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
 .port-svg-wrap.up { background: var(--green-soft); color: var(--green); }
-.pill { display: inline-flex; align-items: center; padding: 3px 10px; border-radius: 999px; font-size: 12px; font-weight: 600; }
-.pill-ok { background: var(--green-soft); color: var(--green); }
-.pill-off { background: var(--red-soft); color: var(--red); }
-.pill-blue { background: var(--blue-soft); color: var(--blue); }
 .seg { display: flex; flex-wrap: wrap; gap: 8px; }
 .bar-bg { width: 100%; height: 8px; border-radius: 999px; background: #e8eff8; overflow: hidden; margin-top: 6px; }
 .bar-fg { height: 100%; border-radius: 999px; background: linear-gradient(90deg, #0075ff, #00b4d8); transition: width .35s; }
@@ -180,25 +195,26 @@ button, input, select { font-family: inherit; }
 .kv { padding: 14px 16px; border-radius: 12px; background: var(--surface-sub); border: 1px solid var(--border); }
 .kv-val { font-size: 17px; font-weight: 800; color: var(--text); margin-top: 4px; word-break: break-all; }
 .list-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 13px 16px; border-radius: 12px; border: 1px solid var(--border); background: #fafcff; }
+.setting-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 14px 0; border-bottom: 1px solid var(--border-light); }
+.setting-row:last-child { border-bottom: none; }
 .log-box { background: #0f172a; color: #dbeafe; border-radius: 12px; padding: 14px; font-family: ui-monospace, Consolas, monospace; font-size: 12px; line-height: 1.55; max-height: 280px; overflow: auto; white-space: pre-wrap; word-break: break-all; }
-.bridge-card { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; padding: 18px 20px; border-radius: 14px; background: var(--surface-sub); border: 1px solid var(--border); }
 .modal-mask { position: fixed; inset: 0; z-index: 100; background: rgba(15, 23, 42, 0.42); backdrop-filter: blur(3px); display: none; align-items: center; justify-content: center; padding: 16px; }
 .modal-mask.show { display: flex; }
 .modal-box { width: 100%; max-width: 380px; background: #fff; border-radius: 18px; padding: 24px; box-shadow: 0 20px 50px rgba(15, 23, 42, 0.2); }
-.toast { position: fixed; top: 76px; left: 50%; transform: translateX(-50%); z-index: 110; padding: 10px 20px; border-radius: 999px; background: #1b2432; color: #fff; font-size: 13px; font-weight: 600; box-shadow: 0 10px 28px rgba(0,0,0,0.18); display: none; }
+.toast { position: fixed; top: 72px; left: 50%; transform: translateX(-50%); z-index: 110; padding: 10px 20px; border-radius: 999px; background: #182230; color: #fff; font-size: 13px; font-weight: 600; box-shadow: 0 10px 28px rgba(0,0,0,0.18); display: none; }
 
-@media (max-width: 960px) {
-  .hdr { padding: 0 12px; }
-  .hdr-model, .hide-sm { display: none; }
-  .hdr-nav { position: fixed; inset: auto 0 0 0; height: 58px; background: #fff; border-top: 1px solid var(--border); justify-content: space-around; z-index: 40; overflow-x: auto; }
-  .hdr-tab { padding: 0 8px; font-size: 12px; }
-  .hdr-tab.active::after { left: 6px; right: 6px; top: 0; bottom: auto; }
-  .topo-stage { grid-template-columns: 1fr; padding: 20px 14px; }
+@media (max-width: 920px) {
+  .sidebar { position: fixed; inset: auto 0 0 0; width: 100%; height: 60px; flex-direction: row; padding: 4px 6px; border-right: none; border-top: 1px solid var(--border); }
+  .brand, .side-foot { display: none; }
+  .nav-list { flex-direction: row; justify-content: space-around; align-items: center; overflow-x: auto; }
+  .nav-item { flex-direction: column; gap: 2px; height: 48px; padding: 4px 8px; font-size: 11px; }
+  .nav-item.active::before { display: none; }
+  .content-wrap { margin-left: 0; }
+  .topbar { padding: 0 14px; }
+  .spd-chip { display: none; }
+  .main { padding: 14px 12px 76px; }
+  .topo-stage { grid-template-columns: 1fr; padding: 18px 12px; }
   .topo-link { display: none; }
-  .split-layout { grid-template-columns: 1fr; }
-  .sub-nav { flex-direction: row; overflow-x: auto; }
-  .sub-group-title { display: none; }
-  .main { padding: 16px 12px 78px; }
 }
 </style>
 </head>
@@ -230,258 +246,275 @@ button, input, select { font-family: inherit; }
       </svg>
     </div>
     <h1 style="text-align:center;font-size:20px;margin:0 0 4px;">GL-MT3600BE</h1>
-    <div class="sub" style="text-align:center;margin-bottom:26px;">Wi-Fi 7 智能路由器管理中心</div>
+    <div class="sub" style="text-align:center;margin-bottom:26px;">Wi-Fi 7 路由器管理中心</div>
     <form id="login-form">
       <div class="field"><label>管理员账号</label><input id="login-user" class="input" value="root" autocomplete="username"></div>
-      <div class="field"><label>管理密码</label><input id="login-pass" class="input" type="password" placeholder="请输入路由器管理密码" autocomplete="current-password" autofocus></div>
+      <div class="field"><label>管理密码</label><input id="login-pass" class="input" type="password" placeholder="请输入路由器密码" autocomplete="current-password" autofocus></div>
       <button class="btn btn-pri btn-lg" type="submit">登 录</button>
       <div id="login-err" style="color:var(--red);font-size:13px;text-align:center;margin-top:10px;min-height:18px;"></div>
     </form>
-    <div style="text-align:center;margin-top:16px;">
-      <a href="/cgi-bin/luci" class="sub" style="text-decoration:none;">切换到高级后台 (Vantage LuCI) →</a>
-    </div>
+    <div style="text-align:center;margin-top:14px;"><a href="/cgi-bin/luci" class="sub" style="text-decoration:none;">进入高级后台 (Vantage LuCI) →</a></div>
   </div>
 </div>
 
 <!-- APP -->
 <div id="app-view">
-  <header class="hdr">
-    <div class="hdr-brand">
-      <span class="zte-badge">WRT</span>
-      <span class="hdr-model" id="hdr-hostname">GL-MT3600BE</span>
-    </div>
-    <nav class="hdr-nav">
-      <button class="hdr-tab active" data-tab="home">首页</button>
-      <button class="hdr-tab" data-tab="clients">终端管理</button>
-      <button class="hdr-tab" data-tab="wifi">无线设置</button>
-      <button class="hdr-tab" data-tab="net">网络设置</button>
-      <button class="hdr-tab" data-tab="adv">高级应用</button>
-      <button class="hdr-tab" data-tab="sys">路由管理</button>
-    </nav>
-    <div class="hdr-actions">
-      <a class="icon-btn hide-sm" href="/cgi-bin/luci" target="_blank">高级后台 (Vantage) ↗</a>
-      <button class="icon-btn" id="btn-top-reboot">重启</button>
-      <button class="icon-btn" id="btn-logout">退出</button>
-    </div>
-  </header>
-
-  <main class="main">
-    <!-- 1. 首页 -->
-    <section class="panel active" id="panel-home">
-      <div class="topo-wrap">
-        <div class="topo-stage">
-          <div class="topo-node" data-jump="net" data-jumpsub="net-wan">
-            <div class="topo-circle">
-              <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="#0075ff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M2 12h20M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>
-              <span class="topo-status-dot" id="t-wan-dot"></span>
-            </div>
-            <div class="topo-name" id="t-wan-st">互联网已连接</div>
-            <div class="topo-meta" id="t-wan-ip">IP: --</div>
-          </div>
-
-          <div class="topo-link">
-            <div class="topo-spd" id="t-rx">↓ 0 KB/s</div>
-            <svg width="130" height="14" viewBox="0 0 130 14"><line x1="2" y1="7" x2="128" y2="7" stroke="#0075ff" stroke-width="2" class="flow-line"/></svg>
-            <div class="topo-spd topo-spd-up" id="t-tx">↑ 0 KB/s</div>
-          </div>
-
-          <div class="topo-node" data-jump="sys" data-jumpsub="sys-fan">
-            <div class="topo-circle topo-circle-main">
-              <svg width="42" height="42" viewBox="0 0 48 48" fill="none">
-                <rect x="8" y="25" width="32" height="12" rx="4" fill="#fff"/>
-                <circle cx="16" cy="31" r="2" fill="#0075ff"/>
-                <circle cx="24" cy="31" r="2" fill="#00b42a" class="pulse-dot"/>
-                <circle cx="32" cy="31" r="2" fill="#0075ff"/>
-                <path d="M15 17C20 12.5 28 12.5 33 17" stroke="#fff" stroke-width="2.5" stroke-linecap="round"/>
-                <path d="M19.5 21C22 18.8 26 18.8 28.5 21" stroke="#fff" stroke-width="2.5" stroke-linecap="round"/>
-              </svg>
-            </div>
-            <div class="topo-name" id="t-router-name">GL-MT3600BE</div>
-            <div class="topo-meta">Wi-Fi 7 · MTK 硬件加速</div>
-          </div>
-
-          <div class="topo-link">
-            <div class="topo-spd">2.5G / Wi-Fi 7</div>
-            <svg width="130" height="14" viewBox="0 0 130 14"><line x1="2" y1="7" x2="128" y2="7" stroke="#00b4d8" stroke-width="2" class="flow-line"/></svg>
-            <div class="sub">192.168.8.1</div>
-          </div>
-
-          <div class="topo-node" data-jump="clients" data-jumpsub="cli-online">
-            <div class="topo-circle">
-              <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="#0075ff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="2" width="14" height="20" rx="2"/><line x1="12" y1="18" x2="12.01" y2="18"/></svg>
-            </div>
-            <div class="topo-name" id="t-client-cnt">-- 台在线终端</div>
-            <div class="topo-meta" id="t-client-sub">点击管理联网权限</div>
-          </div>
-        </div>
-        <div class="topo-strip">
-          <div class="strip-cell"><span class="sub">持续运行</span><span class="strip-val" id="st-uptime">--</span></div>
-          <div class="strip-cell"><span class="sub">CPU / 网口温度</span><span class="strip-val" id="st-temp">--</span></div>
-          <div class="strip-cell"><span class="sub">风扇转速</span><span class="strip-val" id="st-rpm">--</span></div>
-          <div class="strip-cell"><span class="sub">物理内存</span><span class="strip-val" id="st-mem">--</span></div>
-        </div>
-      </div>
-
-      <div class="grid-2">
-        <div class="card">
-          <div class="card-hd">
-            <h3 class="card-title">实时吞吐速率</h3>
-            <div class="sub"><span style="color:var(--blue);font-weight:700;">● 下行</span> &nbsp; <span style="color:var(--cyan);font-weight:700;">● 上行</span></div>
-          </div>
-          <canvas id="speed-canvas" height="132" style="width:100%;height:132px;display:block;"></canvas>
-        </div>
-        <div class="card">
-          <div class="card-hd"><h3 class="card-title">双 2.5G 物理网口与散热</h3><span class="pill pill-blue" id="home-fan-pill">--</span></div>
-          <div class="port-row" id="port-list"></div>
-          <div style="margin-top:16px;"><div class="sub" style="margin-bottom:8px;">风扇温控模式（默认 70℃ 以下停转）</div><div class="seg" id="fan-seg-home"></div></div>
-        </div>
-      </div>
-
-      <div class="grid-4">
-        <div class="tile">
-          <div class="tile-l"><div class="tile-ico"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg></div><div><div style="font-weight:700;">DoH 加密解析</div><div class="sub" id="home-dns-sub">--</div></div></div>
-          <button class="switch" id="sw-dns"></button>
-        </div>
-        <div class="tile">
-          <div class="tile-l"><div class="tile-ico"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg></div><div><div style="font-weight:700;">PassWall2 代理</div><div class="sub" id="home-pw2-sub">--</div></div></div>
-          <button class="switch" id="sw-pw2"></button>
-        </div>
-        <div class="tile">
-          <div class="tile-l"><div class="tile-ico"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 18h6M10 22h4M12 2a7 7 0 0 0-4 12.7V17h8v-2.3A7 7 0 0 0 12 2z"/></svg></div><div><div style="font-weight:700;">机身指示灯</div><div class="sub" id="home-led-sub">--</div></div></div>
-          <button class="switch" id="sw-led"></button>
-        </div>
-        <div class="tile">
-          <div class="tile-l"><div class="tile-ico"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg></div><div><div style="font-weight:700;">定时自动重启</div><div class="sub" id="home-ar-sub">--</div></div></div>
-          <button class="btn btn-sm" data-jump="sys" data-jumpsub="sys-ar">设置</button>
-        </div>
-      </div>
-    </section>
-
-    <!-- 2. 终端管理 -->
-    <section class="panel" id="panel-clients">
-      <div class="split-layout">
-        <div class="sub-nav" id="cli-subnav">
-          <div class="sub-group-title">终端列表</div>
-          <button class="sub-tab active" data-sub="cli-online">在线与全部终端 <span class="pill pill-blue" id="cf-all">0</span></button>
-          <button class="sub-tab" data-sub="cli-blocked">已禁网黑名单 <span class="pill pill-off" id="cf-blk">0</span></button>
-          <div class="sub-group-title">地址分配</div>
-          <button class="sub-tab" data-sub="cli-static">静态 IP 绑定</button>
-        </div>
+  <div class="shell">
+    <!-- Left Sidebar (Latest ZTE Wi-Fi 7 Navigation) -->
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="zte-logo">WRT</div>
         <div>
-          <div class="sub-panel active" id="sub-cli-online">
+          <div class="brand-title" id="side-hostname">GL-MT3600BE</div>
+          <div class="brand-sub">Wi-Fi 7 · 双 2.5G</div>
+        </div>
+      </div>
+      <nav class="nav-list">
+        <button class="nav-item active" data-tab="home">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
+          <span>首页</span>
+        </button>
+        <button class="nav-item" data-tab="clients">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="5" y="2" width="14" height="20" rx="2"/><line x1="12" y1="18" x2="12.01" y2="18"/></svg>
+          <span>终端管理</span>
+        </button>
+        <button class="nav-item" data-tab="wifi">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 12.55a11 11 0 0 1 14.08 0"/><path d="M1.42 9a16 16 0 0 1 21.16 0"/><path d="M8.53 16.11a6 6 0 0 1 6.95 0"/><line x1="12" y1="20" x2="12.01" y2="20"/></svg>
+          <span>Wi-Fi 设置</span>
+        </button>
+        <button class="nav-item" data-tab="net">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>
+          <span>网络设置</span>
+        </button>
+        <button class="nav-item" data-tab="adv">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg>
+          <span>高级功能</span>
+        </button>
+        <button class="nav-item" data-tab="mesh">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="5" r="3"/><circle cx="5" cy="19" r="3"/><circle cx="19" cy="19" r="3"/><line x1="10.5" y1="7.5" x2="6.5" y2="16.5"/><line x1="13.5" y1="7.5" x2="17.5" y2="16.5"/></svg>
+          <span>Mesh 组网</span>
+        </button>
+        <button class="nav-item" data-tab="sys">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+          <span>系统管理</span>
+        </button>
+      </nav>
+      <div class="side-foot">
+        <a class="btn btn-sm" href="/cgi-bin/luci" target="_blank">高级后台 (Vantage) ↗</a>
+      </div>
+    </aside>
+
+    <!-- Right Content -->
+    <div class="content-wrap">
+      <header class="topbar">
+        <div class="topbar-l">
+          <h2 class="page-h" id="page-title">首页</h2>
+          <span class="pill pill-ok" id="top-wan-pill">外网正常</span>
+        </div>
+        <div class="topbar-r">
+          <div class="spd-chip"><span style="color:var(--blue);" id="top-rx">↓ 0 KB/s</span><span style="color:var(--cyan);" id="top-tx">↑ 0 KB/s</span></div>
+          <button class="btn btn-sm" id="btn-top-reboot">重启</button>
+          <button class="btn btn-sm" id="btn-logout">退出</button>
+        </div>
+      </header>
+
+      <main class="main">
+        <!-- 1. 首页 -->
+        <section class="panel active" id="panel-home">
+          <div class="topo-wrap">
+            <div class="topo-stage">
+              <div class="topo-node" data-jump="net" data-jumpsub="net-wan">
+                <div class="topo-circle">
+                  <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="#0075ff" stroke-width="1.8"><circle cx="12" cy="12" r="10"/><path d="M2 12h20M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>
+                  <span class="topo-dot" id="t-wan-dot"></span>
+                </div>
+                <div style="font-weight:700;" id="t-wan-st">互联网已连接</div>
+                <div class="sub" id="t-wan-ip">IP: --</div>
+              </div>
+              <div class="topo-link">
+                <div style="font-size:12px;font-weight:700;color:var(--blue);" id="t-rx">↓ 0 KB/s</div>
+                <svg width="120" height="14" viewBox="0 0 120 14"><line x1="2" y1="7" x2="118" y2="7" stroke="#0075ff" stroke-width="2" class="flow-line"/></svg>
+                <div style="font-size:12px;font-weight:700;color:var(--cyan);" id="t-tx">↑ 0 KB/s</div>
+              </div>
+              <div class="topo-node" data-jump="sys" data-jumpsub="sys-fan">
+                <div class="topo-circle topo-circle-main">
+                  <svg width="40" height="40" viewBox="0 0 48 48" fill="none">
+                    <rect x="8" y="25" width="32" height="12" rx="4" fill="#fff"/>
+                    <circle cx="16" cy="31" r="2" fill="#0075ff"/><circle cx="24" cy="31" r="2" fill="#00b42a" class="pulse-dot"/><circle cx="32" cy="31" r="2" fill="#0075ff"/>
+                    <path d="M15 17C20 12.5 28 12.5 33 17" stroke="#fff" stroke-width="2.5" stroke-linecap="round"/>
+                    <path d="M19.5 21C22 18.8 26 18.8 28.5 21" stroke="#fff" stroke-width="2.5" stroke-linecap="round"/>
+                  </svg>
+                </div>
+                <div style="font-weight:700;" id="t-router-name">GL-MT3600BE</div>
+                <div class="sub">Wi-Fi 7 主路由</div>
+              </div>
+              <div class="topo-link">
+                <div style="font-size:12px;font-weight:700;color:var(--blue);">2.5G / Wi-Fi 7</div>
+                <svg width="120" height="14" viewBox="0 0 120 14"><line x1="2" y1="7" x2="118" y2="7" stroke="#00b4d8" stroke-width="2" class="flow-line"/></svg>
+                <div class="sub">192.168.8.1</div>
+              </div>
+              <div class="topo-node" data-jump="clients" data-jumpsub="cli-online">
+                <div class="topo-circle">
+                  <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#0075ff" stroke-width="1.8"><rect x="5" y="2" width="14" height="20" rx="2"/><line x1="12" y1="18" x2="12.01" y2="18"/></svg>
+                </div>
+                <div style="font-weight:700;" id="t-client-cnt">-- 台在线终端</div>
+                <div class="sub" id="t-client-sub">点击管理终端</div>
+              </div>
+            </div>
+            <div class="topo-strip">
+              <div class="strip-cell"><span class="sub">运行时间</span><strong id="st-uptime">--</strong></div>
+              <div class="strip-cell"><span class="sub">CPU / 网口温度</span><strong id="st-temp">--</strong></div>
+              <div class="strip-cell"><span class="sub">风扇转速</span><strong id="st-rpm">--</strong></div>
+              <div class="strip-cell"><span class="sub">物理内存</span><strong id="st-mem">--</strong></div>
+            </div>
+          </div>
+
+          <div class="grid-2">
             <div class="card">
-              <div class="card-hd"><h3 class="card-title">终端联网管理</h3><span class="pill pill-ok" id="cf-on">在线 0</span></div>
-              <div class="field"><input id="client-search" class="input" placeholder="输入设备名称、IP 或 MAC 搜索..."></div>
+              <div class="card-hd"><h3 class="card-title">实时网络速率</h3><div class="sub"><span style="color:var(--blue);font-weight:700;">● 下行</span> &nbsp; <span style="color:var(--cyan);font-weight:700;">● 上行</span></div></div>
+              <canvas id="speed-canvas" height="130" style="width:100%;height:130px;display:block;"></canvas>
+            </div>
+            <div class="card">
+              <div class="card-hd"><h3 class="card-title">双 2.5G 网口与风扇温控</h3><span class="pill pill-blue" id="home-fan-pill">--</span></div>
+              <div class="port-row" id="port-list"></div>
+              <div style="margin-top:14px;"><div class="sub" style="margin-bottom:8px;">风扇模式（默认 70℃ 以下停转）</div><div class="seg" id="fan-seg-home"></div></div>
+            </div>
+          </div>
+
+          <div class="grid-4">
+            <div class="tile"><div class="tile-l"><div class="tile-ico"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg></div><div><div style="font-weight:700;">DoH 加密解析</div><div class="sub" id="home-dns-sub">--</div></div></div><button class="switch" id="sw-dns"></button></div>
+            <div class="tile"><div class="tile-l"><div class="tile-ico"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg></div><div><div style="font-weight:700;">PassWall2 代理</div><div class="sub" id="home-pw2-sub">--</div></div></div><button class="switch" id="sw-pw2"></button></div>
+            <div class="tile"><div class="tile-l"><div class="tile-ico"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 18h6M10 22h4M12 2a7 7 0 0 0-4 12.7V17h8v-2.3A7 7 0 0 0 12 2z"/></svg></div><div><div style="font-weight:700;">机身指示灯</div><div class="sub" id="home-led-sub">--</div></div></div><button class="switch" id="sw-led"></button></div>
+            <div class="tile"><div class="tile-l"><div class="tile-ico"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg></div><div><div style="font-weight:700;">定时自动重启</div><div class="sub" id="home-ar-sub">--</div></div></div><button class="btn btn-sm" data-jump="sys" data-jumpsub="sys-ar">配置</button></div>
+          </div>
+        </section>
+
+        <!-- 2. 终端管理 -->
+        <section class="panel" id="panel-clients">
+          <div class="subtabs">
+            <button class="stab active" data-sub="cli-online">在线终端 <span class="pill pill-blue" id="cf-all">0</span></button>
+            <button class="stab" data-sub="cli-blocked">黑名单禁网 <span class="pill pill-off" id="cf-blk">0</span></button>
+            <button class="stab" data-sub="cli-qos">终端限速</button>
+            <button class="stab" data-sub="cli-parent">家长控制</button>
+            <button class="stab" data-sub="cli-static">静态 IP 绑定</button>
+          </div>
+          <div class="spane active" id="sub-cli-online">
+            <div class="card">
+              <div class="card-hd"><h3 class="card-title">联网设备列表</h3><span class="pill pill-ok" id="cf-on">在线 0</span></div>
+              <div class="field"><input id="client-search" class="input" placeholder="搜索设备名、IP 或 MAC..."></div>
               <div id="client-list" style="display:flex;flex-direction:column;gap:10px;"></div>
             </div>
           </div>
-          <div class="sub-panel" id="sub-cli-blocked">
+          <div class="spane" id="sub-cli-blocked">
+            <div class="card"><div class="card-hd"><h3 class="card-title">已禁止联网终端</h3></div><div id="blocked-list" style="display:flex;flex-direction:column;gap:10px;"></div></div>
+          </div>
+          <div class="spane" id="sub-cli-qos">
             <div class="card">
-              <div class="card-hd"><h3 class="card-title">已禁止联网终端（防火墙黑名单）</h3></div>
-              <div id="blocked-list" style="display:flex;flex-direction:column;gap:10px;"></div>
+              <div class="card-hd"><h3 class="card-title">单终端上下行限速 (EQoS)</h3><span class="pill pill-warn">UI 已就位 · 可直达或接通后端</span></div>
+              <div class="setting-row"><div><div style="font-weight:700;">启用硬件辅助终端限速</div><div class="sub">按内网 IP 限制最大下载 / 上传速率，防止单台设备占满宽带。</div></div><a class="btn btn-pri" href="/cgi-bin/luci/admin/network/eqos" target="_blank">打开 EQoS 配置 ↗</a></div>
             </div>
           </div>
-          <div class="sub-panel" id="sub-cli-static">
+          <div class="spane" id="sub-cli-parent">
             <div class="card">
-              <div class="card-hd"><h3 class="card-title">DHCP 静态地址分配</h3></div>
-              <div class="bridge-card">
-                <div><div style="font-weight:700;">固定设备内网 IP（IP/MAC 绑定）</div><div class="sub" style="margin-top:4px;">为台式机、NAS 等设备分配固定 192.168.8.x 地址，配合端口转发使用。</div></div>
-                <a class="btn btn-pri" href="/cgi-bin/luci/admin/network/dhcp#tab.dhcp.leases" target="_blank">打开静态租约设置 ↗</a>
-              </div>
+              <div class="card-hd"><h3 class="card-title">家长控制（定时断网 / 网址过滤）</h3><span class="pill pill-warn">待接通规则后端</span></div>
+              <div class="setting-row"><div><div style="font-weight:700;">青少年上网时段保护</div><div class="sub">支持为指定终端设置允许上网时间段（后续可直接接通 firewall 定时规则）。</div></div><button class="switch" onclick="toast('家长控制时段规则待接通后端')"></button></div>
             </div>
           </div>
-        </div>
-      </div>
-    </section>
+          <div class="spane" id="sub-cli-static">
+            <div class="card">
+              <div class="card-hd"><h3 class="card-title">DHCP 静态地址分配 (IP/MAC 绑定)</h3><a class="btn btn-pri btn-sm" href="/cgi-bin/luci/admin/network/dhcp#tab.dhcp.leases" target="_blank">管理静态租约 ↗</a></div>
+              <div class="sub">可为常用设备固定 192.168.8.x 内网地址，配合端口转发或 PassWall2 设备分流使用。</div>
+            </div>
+          </div>
+        </section>
 
-    <!-- 3. 无线设置 -->
-    <section class="panel" id="panel-wifi">
-      <div class="split-layout">
-        <div class="sub-nav" id="wifi-subnav">
-          <div class="sub-group-title">无线网络</div>
-          <button class="sub-tab active" data-sub="wifi-basic">Wi-Fi 概览与状态</button>
-          <button class="sub-tab" data-sub="wifi-guest">访客 Wi-Fi</button>
-          <button class="sub-tab" data-sub="wifi-adv">高级无线 / 信道功率</button>
-        </div>
-        <div>
-          <div class="sub-panel active" id="sub-wifi-basic">
+        <!-- 3. Wi-Fi 设置 -->
+        <section class="panel" id="panel-wifi">
+          <div class="subtabs">
+            <button class="stab active" data-sub="wifi-basic">基本设置</button>
+            <button class="stab" data-sub="wifi-7">Wi-Fi 7 (MLO / 频宽)</button>
+            <button class="stab" data-sub="wifi-guest">访客网络</button>
+            <button class="stab" data-sub="wifi-adv">无线高级与功率</button>
+          </div>
+          <div class="spane active" id="sub-wifi-basic">
             <div class="card">
-              <div class="card-hd"><h3 class="card-title">Wi-Fi 7 双频无线状态（只读防误触）</h3><a class="btn btn-pri btn-sm" href="/cgi-bin/luci/admin/network/mtwifi_cfg" target="_blank">修改 SSID / 密码 ↗</a></div>
-              <div class="grid-2" id="wifi-cards"></div>
+              <div class="card-hd"><h3 class="card-title">无线网络概览</h3><a class="btn btn-pri btn-sm" href="/cgi-bin/luci/admin/network/mtwifi_cfg" target="_blank">修改 SSID / 密码 ↗</a></div>
+              <div class="grid-2" id="wifi-cards" style="margin-bottom:14px;"></div>
+              <div class="setting-row"><div><div style="font-weight:700;">双频合一 (2.4G / 5G 优选)</div><div class="sub">关闭后 2.4G 与 5G 独立显示，推荐保持当前 5G 专属高速连接。</div></div><button class="switch" onclick="toast('为防断网，无线开关请前往 MTK WiFi 页修改')"></button></div>
             </div>
           </div>
-          <div class="sub-panel" id="sub-wifi-guest">
+          <div class="spane" id="sub-wifi-7">
             <div class="card">
-              <div class="card-hd"><h3 class="card-title">访客 Wi-Fi</h3></div>
-              <div class="bridge-card">
-                <div><div style="font-weight:700;">隔离访客无线网络</div><div class="sub" style="margin-top:4px;">可在 MTK 无线配置页添加独立访客 SSID，与主内网隔离保护隐私。</div></div>
-                <a class="btn btn-pri" href="/cgi-bin/luci/admin/network/mtwifi_cfg" target="_blank">前往配置访客网络 ↗</a>
-              </div>
+              <div class="card-hd"><h3 class="card-title">Wi-Fi 7 专属特性 (MT7993 闭源驱动)</h3><span class="pill pill-ok">EHT160 已启用</span></div>
+              <div class="setting-row"><div><div style="font-weight:700;">MLO 多链路聚合操作</div><div class="sub">同时聚合 2.4GHz 与 5GHz 链路，提升吞吐与抗干扰能力。</div></div><a class="btn btn-sm" href="/cgi-bin/luci/admin/network/mtwifi_cfg" target="_blank">在 MTK 无线页配置 ↗</a></div>
+              <div class="setting-row"><div><div style="font-weight:700;">4096-QAM & 160MHz 超大频宽</div><div class="sub">当前 5GHz 工作在 EHT160 模式，理论协商速率最高 2882 Mbps。</div></div><span class="pill pill-blue">已激活</span></div>
             </div>
           </div>
-          <div class="sub-panel" id="sub-wifi-adv">
+          <div class="spane" id="sub-wifi-guest">
             <div class="card">
-              <div class="card-hd"><h3 class="card-title">高级无线设置（MTK 闭源 Wi-Fi 7 SDK）</h3></div>
-              <div class="bridge-card">
-                <div><div style="font-weight:700;">信道、160MHz 频宽、MLO、802.11k/v/r 与发射功率</div><div class="sub" style="margin-top:4px;">底层为联发科闭源 mt_wifi7 驱动，为避免无线断连请通过专用 MTK 配置页调整。</div></div>
-                <a class="btn btn-pri" href="/cgi-bin/luci/admin/network/mtwifi_cfg" target="_blank">打开 MTK 无线高级页 ↗</a>
-              </div>
+              <div class="card-hd"><h3 class="card-title">访客 Wi-Fi</h3><span class="pill pill-warn">待接通独立开关</span></div>
+              <div class="setting-row"><div><div style="font-weight:700;">启用访客专用无线网络</div><div class="sub">为来访客人提供独立 SSID 与内网隔离保护。</div></div><a class="btn btn-sm" href="/cgi-bin/luci/admin/network/mtwifi_cfg" target="_blank">前往配置 ↗</a></div>
             </div>
           </div>
-        </div>
-      </div>
-    </section>
+          <div class="spane" id="sub-wifi-adv">
+            <div class="card">
+              <div class="card-hd"><h3 class="card-title">发射功率与信道优化</h3><a class="btn btn-sm" href="/cgi-bin/luci/admin/network/mtwifi_cfg" target="_blank">高级无线页 ↗</a></div>
+              <div class="setting-row"><div><div style="font-weight:700;">信号发射功率调节</div><div class="sub">中兴经典三档模式（节能 / 标准 / 穿墙）</div></div><div class="seg"><button class="btn btn-sm" onclick="toast('待接通 MTK 功率接口')">节能</button><button class="btn btn-sm" onclick="toast('待接通 MTK 功率接口')">标准</button><button class="btn btn-sm btn-act" onclick="toast('当前默认穿墙满功率')">穿墙</button></div></div>
+            </div>
+          </div>
+        </section>
 
-    <!-- 4. 网络设置 -->
-    <section class="panel" id="panel-net">
-      <div class="split-layout">
-        <div class="sub-nav" id="net-subnav">
-          <div class="sub-group-title">基础网络</div>
-          <button class="sub-tab active" data-sub="net-wan">上网设置 (WAN)</button>
-          <button class="sub-tab" data-sub="net-lan">局域网设置 (LAN)</button>
-          <button class="sub-tab" data-sub="net-ipv6">IPv6 设置</button>
-          <div class="sub-group-title">解析与代理</div>
-          <button class="sub-tab" data-sub="net-dns">DNS 与 DoH 加密</button>
-          <button class="sub-tab" data-sub="net-pw2">PassWall2 代理</button>
-        </div>
-        <div>
-          <div class="sub-panel active" id="sub-net-wan">
+        <!-- 4. 网络设置 -->
+        <section class="panel" id="panel-net">
+          <div class="subtabs">
+            <button class="stab active" data-sub="net-wan">上网设置 (WAN)</button>
+            <button class="stab" data-sub="net-lan">局域网与 DHCP</button>
+            <button class="stab" data-sub="net-port">网口自定义</button>
+            <button class="stab" data-sub="net-ipv6">IPv6 设置</button>
+            <button class="stab" data-sub="net-dns">DNS 与 DoH</button>
+            <button class="stab" data-sub="net-pw2">PassWall2 代理</button>
+          </div>
+          <div class="spane active" id="sub-net-wan">
             <div class="card">
-              <div class="card-hd"><h3 class="card-title">WAN 上网信息</h3><span class="pill" id="wan-pill">--</span></div>
+              <div class="card-hd"><h3 class="card-title">外网连接信息</h3><span class="pill" id="wan-pill">--</span></div>
               <div class="kv-grid" style="margin-bottom:16px;">
-                <div class="kv"><div class="sub">WAN IP 地址</div><div class="kv-val" id="n-wan-ip">--</div></div>
+                <div class="kv"><div class="sub">WAN IP</div><div class="kv-val" id="n-wan-ip">--</div></div>
                 <div class="kv"><div class="sub">默认网关</div><div class="kv-val" id="n-wan-gw">--</div></div>
-                <div class="kv"><div class="sub">本次在线时长</div><div class="kv-val" id="n-wan-up">--</div></div>
+                <div class="kv"><div class="sub">在线时长</div><div class="kv-val" id="n-wan-up">--</div></div>
                 <div class="kv"><div class="sub">累计下行 / 上行</div><div class="kv-val" id="n-wan-bytes">--</div></div>
               </div>
-              <a class="btn" href="/cgi-bin/luci/admin/network/network" target="_blank">修改拨号 / 接口高级设置 ↗</a>
+              <a class="btn" href="/cgi-bin/luci/admin/network/network" target="_blank">修改上网方式 / MAC 克隆 ↗</a>
             </div>
           </div>
-          <div class="sub-panel" id="sub-net-lan">
+          <div class="spane" id="sub-net-lan">
             <div class="card">
-              <div class="card-hd"><h3 class="card-title">局域网 (LAN) 与 DHCP 服务</h3><span class="pill pill-ok">DHCPv4 运行中</span></div>
+              <div class="card-hd"><h3 class="card-title">局域网 (LAN) 与 DHCP 服务器</h3><span class="pill pill-ok">运行中</span></div>
               <div class="kv-grid" style="margin-bottom:16px;">
-                <div class="kv"><div class="sub">路由器管理 IP</div><div class="kv-val">192.168.8.1</div></div>
+                <div class="kv"><div class="sub">管理后台 IP</div><div class="kv-val">192.168.8.1</div></div>
                 <div class="kv"><div class="sub">子网掩码</div><div class="kv-val">255.255.255.0</div></div>
-                <div class="kv"><div class="sub">DHCP 服务端口</div><div class="kv-val">UDP 67 (dnsmasq)</div></div>
+                <div class="kv"><div class="sub">DHCP 服务</div><div class="kv-val">dnsmasq (:67)</div></div>
               </div>
-              <a class="btn" href="/cgi-bin/luci/admin/network/dhcp" target="_blank">修改 DHCP 网段与租期 ↗</a>
+              <a class="btn" href="/cgi-bin/luci/admin/network/dhcp" target="_blank">修改 DHCP 地址池与租期 ↗</a>
             </div>
           </div>
-          <div class="sub-panel" id="sub-net-ipv6">
+          <div class="spane" id="sub-net-port">
             <div class="card">
-              <div class="card-hd"><h3 class="card-title">IPv6 状态</h3><span class="pill pill-blue">LAN 已关闭 RA/DHCPv6 · 过滤 AAAA</span></div>
-              <div class="bridge-card">
-                <div><div style="font-weight:700;">当前按你的习惯已禁用内网 IPv6 广播与 AAAA 解析</div><div class="sub" style="margin-top:4px;">如需开启原生 IPv6 或调整中继模式，可在接口页调整。</div></div>
-                <a class="btn" href="/cgi-bin/luci/admin/network/network" target="_blank">前往接口管理 ↗</a>
-              </div>
+              <div class="card-hd"><h3 class="card-title">双 2.5G 物理网口自定义（中兴问天/巡天招牌）</h3><span class="pill pill-blue">只读视图</span></div>
+              <div class="port-row" id="port-list-net" style="margin-bottom:14px;"></div>
+              <div class="sub">当前 eth0 为 WAN 2.5G，eth1 为 LAN 2.5G；如需自定义双 WAN 或端口角色可在接口页调整。</div>
             </div>
           </div>
-          <div class="sub-panel" id="sub-net-dns">
+          <div class="spane" id="sub-net-ipv6">
+            <div class="card">
+              <div class="card-hd"><h3 class="card-title">IPv6 开关与模式</h3><span class="pill pill-blue">LAN 已关闭 RA/DHCPv6 · 过滤 AAAA</span></div>
+              <div class="setting-row"><div><div style="font-weight:700;">内网 IPv6 分配与解析</div><div class="sub">已按你的偏好关闭内网 IPv6 广播并过滤 AAAA 记录。</div></div><a class="btn btn-sm" href="/cgi-bin/luci/admin/network/network" target="_blank">高级设置 ↗</a></div>
+            </div>
+          </div>
+          <div class="spane" id="sub-net-dns">
             <div class="card">
               <div class="card-hd"><h3 class="card-title">DNSProxy (DoH) 加密解析</h3><span class="pill" id="dns-pill">--</span></div>
               <div class="field"><label>DoH / DoT 上游地址</label><input id="dns-upstream" class="input"></div>
-              <div class="field"><label>本地监听端口（默认 5453，已禁用 53 防止 DHCP 冲突）</label><input id="dns-port" class="input" type="number" value="5453"></div>
+              <div class="field"><label>本地监听端口（默认 5453，已禁止 53 防止 DHCP 冲突）</label><input id="dns-port" class="input" type="number" value="5453"></div>
               <div class="seg">
                 <button class="btn btn-pri" id="btn-save-dns">保存并生效</button>
                 <button class="btn" id="btn-test-dns">测试解析延迟</button>
@@ -490,37 +523,30 @@ button, input, select { font-family: inherit; }
               <div id="dns-test-out" class="sub" style="margin-top:12px;font-size:13px;"></div>
             </div>
           </div>
-          <div class="sub-panel" id="sub-net-pw2">
+          <div class="spane" id="sub-net-pw2">
             <div class="card">
-              <div class="card-hd"><h3 class="card-title">PassWall2 代理控制</h3><span class="pill" id="pw2-pill">--</span></div>
+              <div class="card-hd"><h3 class="card-title">PassWall2 代理服务</h3><span class="pill" id="pw2-pill">--</span></div>
               <div id="pw2-note" class="sub" style="margin-bottom:16px;font-size:13px;">--</div>
               <div class="seg">
                 <button class="btn btn-pri" id="btn-pw2-toggle">切换 PassWall2 开关</button>
-                <a class="btn" href="/cgi-bin/luci/admin/services/passwall2" target="_blank">打开 PassWall2 完整设置 ↗</a>
+                <a class="btn" href="/cgi-bin/luci/admin/services/passwall2" target="_blank">打开 PassWall2 完整页 ↗</a>
               </div>
             </div>
           </div>
-        </div>
-      </div>
-    </section>
+        </section>
 
-    <!-- 5. 高级应用 -->
-    <section class="panel" id="panel-adv">
-      <div class="split-layout">
-        <div class="sub-nav" id="adv-subnav">
-          <div class="sub-group-title">转发与穿透</div>
-          <button class="sub-tab active" data-sub="adv-pf">端口转发</button>
-          <button class="sub-tab" data-sub="adv-upnp">UPnP 设置</button>
-          <button class="sub-tab" data-sub="adv-ddns">动态域名 (DDNS)</button>
-          <div class="sub-group-title">加速与安全</div>
-          <button class="sub-tab" data-sub="adv-hnat">硬件加速 (HNAT)</button>
-          <button class="sub-tab" data-sub="adv-qos">设备限速 (QoS)</button>
-          <button class="sub-tab" data-sub="adv-fw">防火墙与安全</button>
-        </div>
-        <div>
-          <div class="sub-panel active" id="sub-adv-pf">
+        <!-- 5. 高级功能 -->
+        <section class="panel" id="panel-adv">
+          <div class="subtabs">
+            <button class="stab active" data-sub="adv-pf">端口转发 & DMZ</button>
+            <button class="stab" data-sub="adv-upnp">UPnP</button>
+            <button class="stab" data-sub="adv-ddns">DDNS</button>
+            <button class="stab" data-sub="adv-hnat">硬件加速 (HNAT)</button>
+            <button class="stab" data-sub="adv-fw">防火墙与安全</button>
+          </div>
+          <div class="spane active" id="sub-adv-pf">
             <div class="card">
-              <div class="card-hd"><h3 class="card-title">端口转发规则</h3><span class="sub">WAN → LAN 映射（fw4 热重载，不断网）</span></div>
+              <div class="card-hd"><h3 class="card-title">端口转发规则 (虚拟服务器)</h3><span class="sub">fw4 热重载，不断网</span></div>
               <div id="pf-list" style="display:flex;flex-direction:column;gap:10px;margin-bottom:16px;"></div>
               <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(125px,1fr));gap:8px;padding-top:14px;border-top:1px solid var(--border);">
                 <input id="pf-name" class="input" placeholder="规则名称">
@@ -528,77 +554,53 @@ button, input, select { font-family: inherit; }
                 <input id="pf-sport" class="input" placeholder="外部端口">
                 <input id="pf-dip" class="input" placeholder="内网IP (192.168.8.x)">
                 <input id="pf-dport" class="input" placeholder="内部端口(可空)">
-                <button class="btn btn-pri" id="btn-add-pf">添加转发</button>
+                <button class="btn btn-pri" id="btn-add-pf">添加规则</button>
               </div>
             </div>
           </div>
-          <div class="sub-panel" id="sub-adv-upnp">
-            <div class="card">
-              <div class="card-hd"><h3 class="card-title">UPnP 自动端口映射</h3></div>
-              <div class="bridge-card">
-                <div><div style="font-weight:700;">UPnP 服务（游戏机 / P2P 自动打洞）</div><div class="sub" style="margin-top:4px;">固件已内置 luci-app-upnp，可查看活动端口映射列表与开关。</div></div>
-                <a class="btn btn-pri" href="/cgi-bin/luci/admin/services/upnp" target="_blank">打开 UPnP 管理 ↗</a>
-              </div>
-            </div>
+          <div class="spane" id="sub-adv-upnp">
+            <div class="card"><div class="card-hd"><h3 class="card-title">UPnP 自动端口映射</h3><a class="btn btn-pri btn-sm" href="/cgi-bin/luci/admin/services/upnp" target="_blank">打开 UPnP 管理 ↗</a></div><div class="sub">游戏机与 P2P 应用自动映射端口，固件已内置 luci-app-upnp。</div></div>
           </div>
-          <div class="sub-panel" id="sub-adv-ddns">
-            <div class="card">
-              <div class="card-hd"><h3 class="card-title">动态域名解析 (DDNS)</h3></div>
-              <div class="bridge-card">
-                <div><div style="font-weight:700;">公网 IP 动态域名绑定</div><div class="sub" style="margin-top:4px;">如需绑定阿里云/Cloudflare 等动态域名，可前往高级后台软件包或服务页配置。</div></div>
-                <a class="btn" href="/cgi-bin/luci/admin/services" target="_blank">前往服务菜单 ↗</a>
-              </div>
-            </div>
+          <div class="spane" id="sub-adv-ddns">
+            <div class="card"><div class="card-hd"><h3 class="card-title">动态域名 (DDNS)</h3><span class="pill pill-warn">待接通后端</span></div><div class="sub">可将变化的外网公网 IP 自动同步至固定域名，方便远程访问。</div></div>
           </div>
-          <div class="sub-panel" id="sub-adv-hnat">
-            <div class="card">
-              <div class="card-hd"><h3 class="card-title">MTK 硬件加速 (HNAT / WARP / TurboACC)</h3><span class="pill pill-ok">已内置</span></div>
-              <div class="bridge-card">
-                <div><div style="font-weight:700;">MT7987A 硬件 NAT 转发与 FullCone NAT</div><div class="sub" style="margin-top:4px;">大幅降低千兆/2.5G 高速转发时的 CPU 占用。</div></div>
-                <a class="btn btn-pri" href="/cgi-bin/luci/admin/network/turboacc" target="_blank">打开 TurboACC 加速页 ↗</a>
-              </div>
-            </div>
+          <div class="spane" id="sub-adv-hnat">
+            <div class="card"><div class="card-hd"><h3 class="card-title">MTK 硬件加速 (HNAT / WARP / TurboACC)</h3><a class="btn btn-pri btn-sm" href="/cgi-bin/luci/admin/network/turboacc" target="_blank">打开 TurboACC ↗</a></div><div class="sub">MT7987A 硬件 NAT 转发引擎，大幅降低 2.5G 高速转发时的 CPU 占用。</div></div>
           </div>
-          <div class="sub-panel" id="sub-adv-qos">
-            <div class="card">
-              <div class="card-hd"><h3 class="card-title">设备限速 (EQoS-MTK)</h3></div>
-              <div class="bridge-card">
-                <div><div style="font-weight:700;">按设备 IP 精细限制上下行带宽</div><div class="sub" style="margin-top:4px;">固件已内置适配 MTK 硬件的 EQoS 限速插件。</div></div>
-                <a class="btn btn-pri" href="/cgi-bin/luci/admin/network/eqos" target="_blank">打开 EQoS 限速 ↗</a>
-              </div>
-            </div>
+          <div class="spane" id="sub-adv-fw">
+            <div class="card"><div class="card-hd"><h3 class="card-title">防火墙与安全 (fw4)</h3></div><div class="seg"><button class="btn btn-pri" id="btn-adv-fw-reload">重载防火墙</button><a class="btn" href="/cgi-bin/luci/admin/network/firewall" target="_blank">防火墙高级规则 ↗</a></div></div>
           </div>
-          <div class="sub-panel" id="sub-adv-fw">
-            <div class="card">
-              <div class="card-hd"><h3 class="card-title">防火墙与安全 (fw4 / nftables)</h3></div>
-              <div class="seg">
-                <button class="btn btn-pri" id="btn-adv-fw-reload">立即重载防火墙</button>
-                <a class="btn" href="/cgi-bin/luci/admin/network/firewall" target="_blank">打开防火墙高级规则 ↗</a>
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
-    </section>
+        </section>
 
-    <!-- 6. 路由管理 -->
-    <section class="panel" id="panel-sys">
-      <div class="split-layout">
-        <div class="sub-nav" id="sys-subnav">
-          <div class="sub-group-title">硬件控制</div>
-          <button class="sub-tab active" data-sub="sys-fan">散热与风扇</button>
-          <button class="sub-tab" data-sub="sys-hw">指示灯与物理拨杆</button>
-          <div class="sub-group-title">系统维护</div>
-          <button class="sub-tab" data-sub="sys-ar">定时重启</button>
-          <button class="sub-tab" data-sub="sys-diag">网络诊断 (Ping)</button>
-          <button class="sub-tab" data-sub="sys-info">系统信息与维护</button>
-          <button class="sub-tab" data-sub="sys-log">系统运行日志</button>
-          <button class="sub-tab" data-sub="sys-fw">固件升级与备份</button>
-        </div>
-        <div>
-          <div class="sub-panel active" id="sub-sys-fan">
+        <!-- 6. Mesh 组网 -->
+        <section class="panel" id="panel-mesh">
+          <div class="card">
+            <div class="card-hd"><h3 class="card-title">Mesh 组网拓扑</h3><span class="pill pill-blue">单台主路由模式</span></div>
+            <div style="text-align:center;padding:28px 16px;">
+              <div style="display:inline-flex;width:72px;height:72px;border-radius:50%;background:var(--blue-soft);align-items:center;justify-content:center;margin-bottom:12px;">
+                <svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="#0075ff" stroke-width="1.8"><circle cx="12" cy="5" r="3"/><circle cx="5" cy="19" r="3"/><circle cx="19" cy="19" r="3"/><line x1="10.5" y1="7.5" x2="6.5" y2="16.5"/><line x1="13.5" y1="7.5" x2="17.5" y2="16.5"/></svg>
+              </div>
+              <div style="font-size:16px;font-weight:700;margin-bottom:6px;">当前主路由：GL-MT3600BE (Wi-Fi 7)</div>
+              <div class="sub" style="margin-bottom:16px;">暂未检测到子路由节点；如需多台 OpenWrt 802.11r / EasyMesh 组网可在无线高级页配置。</div>
+              <a class="btn btn-pri" href="/cgi-bin/luci/admin/network/mtwifi_cfg" target="_blank">前往 EasyMesh / 漫游设置 ↗</a>
+            </div>
+          </div>
+        </section>
+
+        <!-- 7. 系统管理 -->
+        <section class="panel" id="panel-sys">
+          <div class="subtabs">
+            <button class="stab active" data-sub="sys-fan">散热与风扇</button>
+            <button class="stab" data-sub="sys-hw">指示灯与拨杆</button>
+            <button class="stab" data-sub="sys-ar">定时重启</button>
+            <button class="stab" data-sub="sys-diag">网络诊断</button>
+            <button class="stab" data-sub="sys-info">设备与内存</button>
+            <button class="stab" data-sub="sys-log">系统日志</button>
+            <button class="stab" data-sub="sys-fw">升级与备份</button>
+          </div>
+          <div class="spane active" id="sub-sys-fan">
             <div class="card">
-              <div class="card-hd"><h3 class="card-title">实时温度与风扇温控</h3><span class="pill pill-blue" id="sys-fan-mode">--</span></div>
+              <div class="card-hd"><h3 class="card-title">实时温度与风扇控制</h3><span class="pill pill-blue" id="sys-fan-mode">--</span></div>
               <div class="kv-grid" style="margin-bottom:16px;">
                 <div class="kv"><div class="sub">CPU 温度</div><div class="kv-val" id="s-cpu">--</div></div>
                 <div class="kv"><div class="sub">2.5G 网口温度</div><div class="kv-val" id="s-eth">--</div></div>
@@ -608,22 +610,16 @@ button, input, select { font-family: inherit; }
               <div class="seg" id="fan-seg-sys"></div>
             </div>
           </div>
-          <div class="sub-panel" id="sub-sys-hw">
+          <div class="spane" id="sub-sys-hw">
             <div class="card">
-              <div class="card-hd"><h3 class="card-title">机身指示灯与物理拨杆</h3></div>
-              <div class="list-row" style="margin-bottom:14px;">
-                <div><div style="font-weight:700;">机身蓝灯状态（夜间熄灯）</div><div class="sub" id="sys-led-sub">--</div></div>
-                <button class="switch" id="sw-led-sys"></button>
-              </div>
-              <div class="bridge-card">
-                <div><div style="font-weight:700;">GL-MT3600BE 侧边拨动开关 & 复位键多击</div><div class="sub" style="margin-top:4px;">可自定义拨杆和复位键单/双/三击动作。</div></div>
-                <a class="btn btn-pri" href="/cgi-bin/luci/admin/system/toggle-switch" target="_blank">打开拨杆设置 ↗</a>
-              </div>
+              <div class="card-hd"><h3 class="card-title">指示灯与机身拨动开关</h3></div>
+              <div class="setting-row"><div><div style="font-weight:700;">机身蓝灯开关（夜间熄灯）</div><div class="sub" id="sys-led-sub">--</div></div><button class="switch" id="sw-led-sys"></button></div>
+              <div class="setting-row"><div><div style="font-weight:700;">侧边物理拨动开关 & 复位键多击</div><div class="sub">自定义拨杆上下档位及复位键单/双/三击动作。</div></div><a class="btn btn-sm" href="/cgi-bin/luci/admin/system/toggle-switch" target="_blank">拨杆设置 ↗</a></div>
             </div>
           </div>
-          <div class="sub-panel" id="sub-sys-ar">
+          <div class="spane" id="sub-sys-ar">
             <div class="card">
-              <div class="card-hd"><h3 class="card-title">定时重启计划</h3><button class="switch" id="sw-ar"></button></div>
+              <div class="card-hd"><h3 class="card-title">定时自动重启</h3><button class="switch" id="sw-ar"></button></div>
               <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px;margin-bottom:16px;">
                 <div class="field"><label>执行周期</label><select id="ar-day" class="select"><option value="*">每天</option><option value="1">每周一</option><option value="3">每周三</option><option value="0">每周日</option></select></div>
                 <div class="field"><label>小时 (0-23)</label><input id="ar-hour" class="input" type="number" min="0" max="23" value="4"></div>
@@ -632,56 +628,37 @@ button, input, select { font-family: inherit; }
               <button class="btn btn-pri" id="btn-save-ar">保存定时计划</button>
             </div>
           </div>
-          <div class="sub-panel" id="sub-sys-diag">
+          <div class="spane" id="sub-sys-diag">
             <div class="card">
               <div class="card-hd"><h3 class="card-title">Ping 连通性诊断</h3></div>
-              <div style="display:flex;gap:8px;margin-bottom:12px;">
-                <input id="ping-host" class="input" value="223.5.5.5" placeholder="输入域名或 IP">
-                <button class="btn btn-pri" id="btn-ping">开始诊断</button>
-              </div>
+              <div style="display:flex;gap:8px;margin-bottom:12px;"><input id="ping-host" class="input" value="223.5.5.5" placeholder="输入域名或 IP"><button class="btn btn-pri" id="btn-ping">开始诊断</button></div>
               <div class="log-box" id="ping-out" style="max-height:200px;">输入目标地址并点击“开始诊断”。</div>
             </div>
           </div>
-          <div class="sub-panel" id="sub-sys-info">
+          <div class="spane" id="sub-sys-info">
             <div class="card">
-              <div class="card-hd"><h3 class="card-title">内存健康与设备信息</h3></div>
+              <div class="card-hd"><h3 class="card-title">设备信息与内存维护</h3></div>
               <div style="margin-bottom:12px;"><div class="sub" id="mem-text">物理内存：--</div><div class="bar-bg"><div class="bar-fg" id="mem-bar" style="width:0%"></div></div></div>
               <div style="margin-bottom:14px;"><div class="sub" id="swap-text">ZRAM 交换区：--</div><div class="bar-bg"><div class="bar-fg" id="swap-bar" style="width:0%"></div></div></div>
               <div class="sub" id="sys-info-line" style="margin-bottom:14px;">--</div>
-              <div style="display:flex;gap:8px;margin-bottom:14px;">
-                <input id="sys-hostname" class="input" placeholder="路由器主机名">
-                <button class="btn" id="btn-save-host">修改主机名</button>
-              </div>
-              <div class="seg">
-                <button class="btn" id="btn-drop-cache">释放页缓存</button>
-                <button class="btn" id="btn-reload-fw">重载防火墙</button>
-                <button class="btn btn-danger" id="btn-sys-reboot">重启路由器</button>
-              </div>
+              <div style="display:flex;gap:8px;margin-bottom:14px;"><input id="sys-hostname" class="input" placeholder="路由器主机名"><button class="btn" id="btn-save-host">修改主机名</button></div>
+              <div class="seg"><button class="btn" id="btn-drop-cache">释放页缓存</button><button class="btn" id="btn-reload-fw">重载防火墙</button><button class="btn btn-danger" id="btn-sys-reboot">重启路由器</button></div>
             </div>
           </div>
-          <div class="sub-panel" id="sub-sys-log">
-            <div class="card">
-              <div class="card-hd"><h3 class="card-title">系统运行日志</h3><button class="btn btn-sm" id="btn-load-logs">刷新日志</button></div>
-              <div class="log-box" id="log-out">点击“刷新日志”加载最近 45 条系统日志。</div>
-            </div>
+          <div class="spane" id="sub-sys-log">
+            <div class="card"><div class="card-hd"><h3 class="card-title">系统运行日志</h3><button class="btn btn-sm" id="btn-load-logs">刷新日志</button></div><div class="log-box" id="log-out">点击“刷新日志”加载最近 45 条系统日志。</div></div>
           </div>
-          <div class="sub-panel" id="sub-sys-fw">
+          <div class="spane" id="sub-sys-fw">
             <div class="card">
               <div class="card-hd"><h3 class="card-title">固件升级与配置备份</h3></div>
-              <div class="bridge-card" style="margin-bottom:12px;">
-                <div><div style="font-weight:700;">本地刷写新固件 / 导出配置备份</div><div class="sub" style="margin-top:4px;">支持上传 GitHub Actions 自动编译出的 sysupgrade.bin 固件。</div></div>
-                <a class="btn btn-pri" href="/cgi-bin/luci/admin/system/flash" target="_blank">打开备份与升级 ↗</a>
-              </div>
-              <div class="bridge-card">
-                <div><div style="font-weight:700;">GitHub 自动追更构建仓库</div><div class="sub" style="margin-top:4px;">每周一凌晨 04:00 自动编译最新 6.12 闭源 Wi-Fi 7 固件并发布 Release。</div></div>
-                <a class="btn" href="https://github.com/shir0ki/Roter/releases" target="_blank">查看 Releases ↗</a>
-              </div>
+              <div class="setting-row"><div><div style="font-weight:700;">本地固件升级 / 备份与恢复</div><div class="sub">上传 sysupgrade.bin 固件包或导出当前配置备份。</div></div><a class="btn btn-pri btn-sm" href="/cgi-bin/luci/admin/system/flash" target="_blank">备份与升级 ↗</a></div>
+              <div class="setting-row"><div><div style="font-weight:700;">GitHub 自动追更构建仓库</div><div class="sub">每周一凌晨 04:00 自动编译最新 6.12 闭源 Wi-Fi 7 固件。</div></div><a class="btn btn-sm" href="https://github.com/shir0ki/Roter/releases" target="_blank">查看 Releases ↗</a></div>
             </div>
           </div>
-        </div>
-      </div>
-    </section>
-  </main>
+        </section>
+      </main>
+    </div>
+  </div>
 </div>
 
 <script>
@@ -690,12 +667,13 @@ button, input, select { font-family: inherit; }
   var rpcId = 1, curSt = null, pollTimer = null;
   var prevRx = 0, prevTx = 0, prevTs = 0, rxHist = [], txHist = [];
   var fanPresets = [['auto','自动停转 (70℃)'], ['auto_curve','线性温控'], ['quiet','静音 25%'], ['cool','强冷 80%']];
+  var pageNames = { home:'首页', clients:'终端管理', wifi:'Wi-Fi 设置', net:'网络设置', adv:'高级功能', mesh:'Mesh 组网', sys:'系统管理' };
 
   function $(id) { return document.getElementById(id); }
-  function toast(msg) {
+  window.toast = function(msg) {
     var t = $('toast'); t.textContent = msg; t.style.display = 'block';
     clearTimeout(t._tm); t._tm = setTimeout(function() { t.style.display = 'none'; }, 2400);
-  }
+  };
   function askModal(title, msg, onOk) {
     $('modal-title').textContent = title; $('modal-msg').textContent = msg;
     $('modal-mask').classList.add('show');
@@ -709,25 +687,18 @@ button, input, select { font-family: inherit; }
     if (h > 0) return h + '小时 ' + m + '分';
     return m + '分钟';
   }
-  function fmtRate(b) {
-    if (!b || b < 0) return '0 KB/s';
-    return b >= 1048576 ? (b/1048576).toFixed(2) + ' MB/s' : (b/1024).toFixed(1) + ' KB/s';
-  }
-  function fmtGB(b) {
-    b = Number(b || 0);
-    return b >= 1073741824 ? (b/1073741824).toFixed(2) + ' GB' : (b/1048576).toFixed(1) + ' MB';
-  }
+  function fmtRate(b) { return (!b || b < 0) ? '0 KB/s' : (b >= 1048576 ? (b/1048576).toFixed(2) + ' MB/s' : (b/1024).toFixed(1) + ' KB/s'); }
+  function fmtGB(b) { b = Number(b || 0); return b >= 1073741824 ? (b/1073741824).toFixed(2) + ' GB' : (b/1048576).toFixed(1) + ' MB'; }
   function devSvg(name) {
     var n = (name || '').toLowerCase();
-    if (/iphone|oneplus|oppo|honor|hana|pixel|xiaomi|redmi/.test(n)) return '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="6" y="2" width="12" height="20" rx="2"/><line x1="12" y1="18" x2="12.01" y2="18"/></svg>';
-    if (/ipad|pad|tablet/.test(n)) return '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="4" y="2" width="16" height="20" rx="2"/><line x1="12" y1="18" x2="12.01" y2="18"/></svg>';
-    return '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>';
+    if (/iphone|oneplus|oppo|honor|hana|pixel|xiaomi|redmi/.test(n)) return '<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="6" y="2" width="12" height="20" rx="2"/><line x1="12" y1="18" x2="12.01" y2="18"/></svg>';
+    if (/ipad|pad|tablet/.test(n)) return '<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="4" y="2" width="16" height="20" rx="2"/><line x1="12" y1="18" x2="12.01" y2="18"/></svg>';
+    return '<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>';
   }
 
   function ubus(obj, method, params) {
     return fetch('/ubus', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ jsonrpc: '2.0', id: rpcId++, method: 'call', params: [sid || '00000000000000000000000000000000', obj, method, params || {}] })
     }).then(function(r) { return r.json(); }).then(function(j) {
       if ((j.error && j.error.code === -32002) || (j.result && j.result[0] === 6)) { showLogin(); throw new Error('AUTH'); }
@@ -741,21 +712,22 @@ button, input, select { font-family: inherit; }
 
   function activateSub(panelEl, subId) {
     if (!panelEl || !subId) return;
-    panelEl.querySelectorAll('.sub-tab').forEach(function(b) { b.classList.toggle('active', b.dataset.sub === subId); });
-    panelEl.querySelectorAll('.sub-panel').forEach(function(p) { p.classList.toggle('active', p.id === 'sub-' + subId); });
+    panelEl.querySelectorAll('.stab').forEach(function(b) { b.classList.toggle('active', b.dataset.sub === subId); });
+    panelEl.querySelectorAll('.spane').forEach(function(p) { p.classList.toggle('active', p.id === 'sub-' + subId); });
   }
   function switchTab(id, subId) {
-    document.querySelectorAll('.hdr-tab').forEach(function(b) { b.classList.toggle('active', b.dataset.tab === id); });
+    document.querySelectorAll('.nav-item').forEach(function(b) { b.classList.toggle('active', b.dataset.tab === id); });
     document.querySelectorAll('.panel').forEach(function(p) { p.classList.toggle('active', p.id === 'panel-' + id); });
+    $('page-title').textContent = pageNames[id] || '首页';
     if (subId) activateSub($('panel-' + id), subId);
     if (id === 'home') drawSpeedChart();
   }
 
-  document.querySelectorAll('.hdr-tab').forEach(function(b) { b.addEventListener('click', function() { switchTab(b.dataset.tab); }); });
+  document.querySelectorAll('.nav-item').forEach(function(b) { b.addEventListener('click', function() { switchTab(b.dataset.tab); }); });
   document.querySelectorAll('[data-jump]').forEach(function(n) { n.addEventListener('click', function() { switchTab(n.dataset.jump, n.dataset.jumpsub); }); });
-  document.querySelectorAll('.sub-nav').forEach(function(nav) {
-    var parentPanel = nav.closest('.panel');
-    nav.querySelectorAll('.sub-tab').forEach(function(btn) {
+  document.querySelectorAll('.subtabs').forEach(function(bar) {
+    var parentPanel = bar.closest('.panel');
+    bar.querySelectorAll('.stab').forEach(function(btn) {
       btn.addEventListener('click', function() { activateSub(parentPanel, btn.dataset.sub); });
     });
   });
@@ -763,25 +735,19 @@ button, input, select { font-family: inherit; }
   function buildFanSeg(cid) {
     var box = $(cid); box.innerHTML = '';
     fanPresets.forEach(function(p) {
-      var btn = document.createElement('button');
-      btn.className = 'btn btn-sm'; btn.dataset.fan = p[0]; btn.textContent = p[1];
-      btn.addEventListener('click', function() {
-        ubus('router.hub', 'set_fan', { preset: p[0] }).then(function() { toast('风扇已切换：' + p[1]); refresh(); });
-      });
+      var btn = document.createElement('button'); btn.className = 'btn btn-sm'; btn.dataset.fan = p[0]; btn.textContent = p[1];
+      btn.addEventListener('click', function() { ubus('router.hub', 'set_fan', { preset: p[0] }).then(function() { toast('风扇已切换：' + p[1]); refresh(); }); });
       box.appendChild(btn);
     });
   }
-  buildFanSeg('fan-seg-home');
-  buildFanSeg('fan-seg-sys');
+  buildFanSeg('fan-seg-home'); buildFanSeg('fan-seg-sys');
 
   function drawSpeedChart() {
     var cv = $('speed-canvas'); if (!cv) return;
-    var w = cv.clientWidth || 460, h = 132;
-    if (cv.width !== w) cv.width = w;
-    var ctx = cv.getContext('2d');
-    ctx.clearRect(0, 0, w, h);
+    var w = cv.clientWidth || 440, h = 130; if (cv.width !== w) cv.width = w;
+    var ctx = cv.getContext('2d'); ctx.clearRect(0, 0, w, h);
     ctx.strokeStyle = '#eef3f9'; ctx.lineWidth = 1;
-    for (var g = 1; g <= 3; g++) { var gy = Math.round(h * g / 4); ctx.beginPath(); ctx.moveTo(0, gy); ctx.lineTo(w, gy); ctx.stroke(); }
+    for (var g = 1; g <= 3; g++) { var gy = Math.round(h*g/4); ctx.beginPath(); ctx.moveTo(0,gy); ctx.lineTo(w,gy); ctx.stroke(); }
     var maxV = 65536; rxHist.concat(txHist).forEach(function(v) { if (v > maxV) maxV = v; });
     function plot(arr, stroke, fillTop) {
       if (arr.length < 2) return;
@@ -792,16 +758,15 @@ button, input, select { font-family: inherit; }
       var grd = ctx.createLinearGradient(0,0,0,h); grd.addColorStop(0, fillTop); grd.addColorStop(1, 'rgba(255,255,255,0)');
       ctx.fillStyle = grd; ctx.fill();
     }
-    plot(rxHist, '#0075ff', 'rgba(0,117,255,0.18)');
-    plot(txHist, '#00b4d8', 'rgba(0,180,216,0.14)');
+    plot(rxHist, '#0075ff', 'rgba(0,117,255,0.18)'); plot(txHist, '#00b4d8', 'rgba(0,180,216,0.14)');
   }
 
-  function renderPorts(ports) {
-    var box = $('port-list'); box.innerHTML = '';
+  function renderPortsTo(id, ports) {
+    var box = $(id); if (!box) return; box.innerHTML = '';
     (ports || []).forEach(function(p) {
       var up = !!p.up, spd = (up && p.speed > 0) ? (p.speed + ' Mbps') : '未插网线';
       var el = document.createElement('div'); el.className = 'port-card';
-      el.innerHTML = '<div class="port-svg-wrap ' + (up ? 'up' : '') + '"><svg width="24" height="22" viewBox="0 0 24 22" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="2" y="2" width="20" height="18" rx="3"/><path d="M6 2v5M10 2v5M14 2v5M18 2v5"/></svg></div>'
+      el.innerHTML = '<div class="port-svg-wrap ' + (up ? 'up' : '') + '"><svg width="22" height="20" viewBox="0 0 24 22" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="2" y="2" width="20" height="18" rx="3"/><path d="M6 2v5M10 2v5M14 2v5M18 2v5"/></svg></div>'
         + '<div><div style="font-weight:700;font-size:13px;">' + p.label + ' <span class="sub">(' + p.dev + ')</span></div>'
         + '<div class="sub" style="margin-top:2px;font-weight:600;color:' + (up ? 'var(--green)' : 'var(--muted)') + ';">' + (up ? '已连接 · ' + spd : spd) + '</div></div>';
       box.appendChild(el);
@@ -818,17 +783,10 @@ button, input, select { font-family: inherit; }
     blkBtn.textContent = c.blocked ? '恢复联网' : '禁止联网';
     blkBtn.addEventListener('click', function() {
       var nb = c.blocked ? 0 : 1;
-      if (nb) {
-        askModal('禁止终端联网', '确定禁止 ' + (c.name || c.ip) + ' (' + c.mac + ') 访问外网吗？', function() {
-          ubus('router.hub', 'toggle_block_client', { mac: c.mac, name: c.name || '', block: 1 }).then(function() { toast('已禁止该终端联网'); refresh(); });
-        });
-      } else {
-        ubus('router.hub', 'toggle_block_client', { mac: c.mac, name: c.name || '', block: 0 }).then(function() { toast('已恢复该终端联网'); refresh(); });
-      }
+      if (nb) askModal('禁止终端联网', '确定禁止 ' + (c.name || c.ip) + ' (' + c.mac + ') 访问外网吗？', function() { ubus('router.hub', 'toggle_block_client', { mac: c.mac, name: c.name || '', block: 1 }).then(function() { toast('已禁止该终端联网'); refresh(); }); });
+      else ubus('router.hub', 'toggle_block_client', { mac: c.mac, name: c.name || '', block: 0 }).then(function() { toast('已恢复该终端联网'); refresh(); });
     });
-    right.appendChild(stPill); right.appendChild(blkBtn);
-    row.appendChild(left); row.appendChild(right);
-    return row;
+    right.appendChild(stPill); right.appendChild(blkBtn); row.appendChild(left); row.appendChild(right); return row;
   }
 
   function renderClients(list) {
@@ -836,19 +794,14 @@ button, input, select { font-family: inherit; }
     var arr = (list || []).slice().sort(function(a, b) { return (b.active || 0) - (a.active || 0); });
     var onCnt = arr.filter(function(c) { return c.active; }).length;
     var blkArr = arr.filter(function(c) { return c.blocked; });
-    $('cf-all').textContent = arr.length;
-    $('cf-on').textContent = '在线 ' + onCnt;
-    $('cf-blk').textContent = blkArr.length;
-
-    var box = $('client-list'); box.innerHTML = '';
-    var shown = 0;
+    $('cf-all').textContent = arr.length; $('cf-on').textContent = '在线 ' + onCnt; $('cf-blk').textContent = blkArr.length;
+    var box = $('client-list'); box.innerHTML = ''; var shown = 0;
     arr.forEach(function(c) {
       var hay = ((c.name||'') + ' ' + (c.ip||'') + ' ' + (c.mac||'')).toLowerCase();
       if (q && hay.indexOf(q) < 0) return;
       shown++; box.appendChild(makeClientRow(c));
     });
     if (!shown) box.innerHTML = '<div class="sub" style="padding:14px 0;text-align:center;">暂无匹配终端</div>';
-
     var bbox = $('blocked-list'); bbox.innerHTML = '';
     if (!blkArr.length) bbox.innerHTML = '<div class="sub" style="padding:14px 0;text-align:center;">当前没有被禁止联网的终端</div>';
     else blkArr.forEach(function(c) { bbox.appendChild(makeClientRow(c)); });
@@ -859,18 +812,13 @@ button, input, select { font-family: inherit; }
     var box = $('pf-list'); box.innerHTML = '';
     if (!list || !list.length) { box.innerHTML = '<div class="sub">暂无端口转发规则</div>'; return; }
     list.forEach(function(pf) {
-      var row = document.createElement('div'); row.className = 'list-row';
-      var on = pf.enabled !== '0';
+      var row = document.createElement('div'); row.className = 'list-row'; var on = pf.enabled !== '0';
       row.innerHTML = '<div><div style="font-weight:700;">' + pf.name + ' <span class="pill pill-blue">' + pf.proto + '</span></div><div class="sub">WAN :' + pf.src_dport + ' → ' + pf.dest_ip + ':' + pf.dest_port + '</div></div>';
       var act = document.createElement('div'); act.style.cssText = 'display:flex;align-items:center;gap:10px;';
       var sw = document.createElement('button'); sw.className = 'switch' + (on ? ' on' : '');
       sw.addEventListener('click', function() { ubus('router.hub', 'toggle_portforward_id', { id: pf.id, enabled: on ? 0 : 1 }).then(function() { toast('规则状态已更新'); refresh(); }); });
       var del = document.createElement('button'); del.className = 'btn btn-sm btn-danger'; del.textContent = '删除';
-      del.addEventListener('click', function() {
-        askModal('删除端口转发', '确定删除规则 ' + pf.name + ' (:' + pf.src_dport + ') 吗？', function() {
-          ubus('router.hub', 'del_portforward', { id: pf.id }).then(function() { toast('已删除转发规则'); refresh(); });
-        });
-      });
+      del.addEventListener('click', function() { askModal('删除端口转发', '确定删除规则 ' + pf.name + '？', function() { ubus('router.hub', 'del_portforward', { id: pf.id }).then(function() { toast('已删除规则'); refresh(); }); }); });
       act.appendChild(sw); act.appendChild(del); row.appendChild(act); box.appendChild(row);
     });
   }
@@ -878,9 +826,9 @@ button, input, select { font-family: inherit; }
   function renderWifi(list) {
     var box = $('wifi-cards'); box.innerHTML = '';
     (list || []).forEach(function(w) {
-      var c = document.createElement('div'); c.className = 'kv'; c.style.padding = '20px';
-      c.innerHTML = '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;"><strong>' + w.band + '</strong><span class="pill ' + (w.up ? 'pill-ok' : 'pill-off') + '">' + (w.up ? '运行中' : '未启用') + '</span></div>'
-        + '<div style="font-size:20px;font-weight:800;margin-bottom:8px;">' + w.ssid + '</div>'
+      var c = document.createElement('div'); c.className = 'kv'; c.style.padding = '18px';
+      c.innerHTML = '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;"><strong>' + w.band + '</strong><span class="pill ' + (w.up ? 'pill-ok' : 'pill-off') + '">' + (w.up ? '运行中' : '未启用') + '</span></div>'
+        + '<div style="font-size:19px;font-weight:800;margin-bottom:6px;">' + w.ssid + '</div>'
         + '<div class="sub">接口: ' + w.dev + ' · 信道: ' + w.channel + ' · 频宽: ' + w.htmode + '</div>'
         + '<div class="sub" style="margin-top:4px;">当前协商速率: ' + w.bitrate + '</div>';
       box.appendChild(c);
@@ -890,8 +838,10 @@ button, input, select { font-family: inherit; }
   function applyState(s) {
     var now = Date.now(), rx = Number(s.wan_rx || 0), tx = Number(s.wan_tx || 0);
     if (prevTs > 0 && now > prevTs && rx >= prevRx && tx >= prevTx) {
-      var dt = (now - prevTs) / 1000, rxs = (rx - prevRx) / dt, txs = (tx - prevTx) / dt;
-      $('t-rx').textContent = '↓ ' + fmtRate(rxs); $('t-tx').textContent = '↑ ' + fmtRate(txs);
+      var dt = (now - prevTs) / 1000, rxs = (rx - prevRx)/dt, txs = (tx - prevTx)/dt;
+      var rxT = '↓ ' + fmtRate(rxs), txT = '↑ ' + fmtRate(txs);
+      $('t-rx').textContent = rxT; $('t-tx').textContent = txT;
+      $('top-rx').textContent = rxT; $('top-tx').textContent = txT;
       rxHist.push(rxs); txHist.push(txs); if (rxHist.length > 30) rxHist.shift(); if (txHist.length > 30) txHist.shift();
       drawSpeedChart();
     }
@@ -901,10 +851,12 @@ button, input, select { font-family: inherit; }
     var mt = Math.round(Number(s.mem_total)/1024), mu = Math.max(0, mt - Math.round(Number(s.mem_avail)/1024));
     var mp = mt ? Math.min(100, Math.round(mu*100/mt)) : 0;
 
-    $('hdr-hostname').textContent = s.hostname || 'GL-MT3600BE';
+    $('side-hostname').textContent = s.hostname || 'GL-MT3600BE';
     $('t-router-name').textContent = s.hostname || 'GL-MT3600BE';
+    $('top-wan-pill').className = 'pill ' + (s.wan_up ? 'pill-ok' : 'pill-off');
+    $('top-wan-pill').textContent = s.wan_up ? '外网正常' : '未联网';
     $('t-wan-st').textContent = s.wan_up ? '互联网已连接' : '互联网未连接';
-    $('t-wan-dot').className = 'topo-status-dot' + (s.wan_up ? '' : ' off');
+    $('t-wan-dot').className = 'topo-dot' + (s.wan_up ? '' : ' off');
     $('t-wan-ip').textContent = 'IP: ' + (s.wan_ip || '--');
     $('st-uptime').textContent = fmtUptime(s.uptime);
     $('st-temp').textContent = cpuC + '℃ / ' + ethC + '℃';
@@ -914,57 +866,49 @@ button, input, select { font-family: inherit; }
     var clients = s.clients || [];
     var actCnt = clients.filter(function(c) { return c.active; }).length;
     $('t-client-cnt').textContent = actCnt + ' 台在线终端';
-    $('t-client-sub').textContent = '共 ' + clients.length + ' 条租约 · 点击管理';
+    $('t-client-sub').textContent = '共 ' + clients.length + ' 条租约';
 
     $('sw-dns').classList.toggle('on', s.dnsproxy_enabled === '1');
     $('home-dns-sub').textContent = s.dnsproxy_running ? ('DoH :' + s.dnsproxy_port) : '已停用';
     $('sw-pw2').classList.toggle('on', s.pw2_enabled === '1');
     $('home-pw2-sub').textContent = s.pw2_enabled === '1' ? '运行中' : (s.xray_exists ? '已关闭 · Xray就绪' : '缺少Xray');
-    $('sw-led').classList.toggle('on', !!s.led_on);
-    $('sw-led-sys').classList.toggle('on', !!s.led_on);
+    $('sw-led').classList.toggle('on', !!s.led_on); $('sw-led-sys').classList.toggle('on', !!s.led_on);
     $('home-led-sub').textContent = s.led_on ? '蓝灯常亮' : '夜间已熄灯';
     $('sys-led-sub').textContent = s.led_on ? '当前：蓝灯常亮' : '当前：夜间已熄灭';
-    $('home-ar-sub').textContent = s.ar_enabled ? (s.ar_hour + ':' + String(s.ar_minute).padStart(2,'0') + ' 自动重启') : '未开启';
+    $('home-ar-sub').textContent = s.ar_enabled ? (s.ar_hour + ':' + String(s.ar_minute).padStart(2,'0') + ' 重启') : '未开启';
 
     var activeFan = s.fan_mode === 'manual' ? (Number(s.fan_manual) >= 150 ? 'cool' : 'quiet') : s.fan_mode;
     document.querySelectorAll('[data-fan]').forEach(function(b) { b.classList.toggle('btn-act', b.dataset.fan === activeFan); });
     $('home-fan-pill').textContent = s.fan_mode + ' · ' + s.rpm + ' RPM';
     $('sys-fan-mode').textContent = '模式: ' + s.fan_mode;
 
-    $('wan-pill').className = 'pill ' + (s.wan_up ? 'pill-ok' : 'pill-off');
-    $('wan-pill').textContent = s.wan_up ? '已连接' : '未连接';
-    $('n-wan-ip').textContent = s.wan_ip || '--';
-    $('n-wan-gw').textContent = s.wan_gw || '--';
-    $('n-wan-up').textContent = fmtUptime(s.wan_uptime);
-    $('n-wan-bytes').textContent = fmtGB(s.wan_rx) + ' / ' + fmtGB(s.wan_tx);
+    $('wan-pill').className = 'pill ' + (s.wan_up ? 'pill-ok' : 'pill-off'); $('wan-pill').textContent = s.wan_up ? '已连接' : '未连接';
+    $('n-wan-ip').textContent = s.wan_ip || '--'; $('n-wan-gw').textContent = s.wan_gw || '--';
+    $('n-wan-up').textContent = fmtUptime(s.wan_uptime); $('n-wan-bytes').textContent = fmtGB(s.wan_rx) + ' / ' + fmtGB(s.wan_tx);
 
     $('dns-pill').className = 'pill ' + (s.dnsproxy_running ? 'pill-ok' : 'pill-off');
     $('dns-pill').textContent = s.dnsproxy_running ? ('运行中 :' + s.dnsproxy_port) : '已停止';
     if (document.activeElement !== $('dns-upstream')) $('dns-upstream').value = s.dnsproxy_upstream || '';
     if (document.activeElement !== $('dns-port')) $('dns-port').value = s.dnsproxy_port || '5453';
 
-    $('pw2-pill').className = 'pill ' + (s.pw2_enabled === '1' ? 'pill-ok' : 'pill-off');
-    $('pw2-pill').textContent = s.pw2_enabled === '1' ? '运行中' : '已关闭';
-    $('pw2-note').textContent = s.xray_exists ? 'Xray 核心已就绪（已启用 64MiB 内存保护与 nftables 转发）。' : '尚未检测到 /usr/bin/xray。';
+    $('pw2-pill').className = 'pill ' + (s.pw2_enabled === '1' ? 'pill-ok' : 'pill-off'); $('pw2-pill').textContent = s.pw2_enabled === '1' ? '运行中' : '已关闭';
+    $('pw2-note').textContent = s.xray_exists ? 'Xray 核心已就绪（已启用 64MiB 内存保护与 nftables）。' : '尚未检测到 /usr/bin/xray。';
 
-    $('s-cpu').textContent = cpuC + ' ℃'; $('s-eth').textContent = ethC + ' ℃';
-    $('s-rpm').textContent = s.rpm + ' RPM'; $('s-pwm').textContent = Math.round(Number(s.pwm)*100/255) + ' %';
-
+    $('s-cpu').textContent = cpuC + ' ℃'; $('s-eth').textContent = ethC + ' ℃'; $('s-rpm').textContent = s.rpm + ' RPM'; $('s-pwm').textContent = Math.round(Number(s.pwm)*100/255) + ' %';
     $('sw-ar').classList.toggle('on', !!s.ar_enabled);
     if (document.activeElement !== $('ar-day')) $('ar-day').value = s.ar_day || '*';
     if (document.activeElement !== $('ar-hour')) $('ar-hour').value = s.ar_hour;
     if (document.activeElement !== $('ar-min')) $('ar-min').value = s.ar_minute;
 
-    $('mem-text').textContent = '物理内存：' + mu + ' MB / ' + mt + ' MB (' + mp + '%)';
-    $('mem-bar').style.width = mp + '%';
+    $('mem-text').textContent = '物理内存：' + mu + ' MB / ' + mt + ' MB (' + mp + '%)'; $('mem-bar').style.width = mp + '%';
     var st = Math.round(Number(s.swap_total)/1024), su = Math.max(0, st - Math.round(Number(s.swap_free)/1024));
     var sp = st ? Math.min(100, Math.round(su*100/st)) : 0;
-    $('swap-text').textContent = 'ZRAM 交换区：' + su + ' MB / ' + st + ' MB (' + sp + '%)';
-    $('swap-bar').style.width = sp + '%';
+    $('swap-text').textContent = 'ZRAM 交换区：' + su + ' MB / ' + st + ' MB (' + sp + '%)'; $('swap-bar').style.width = sp + '%';
     $('sys-info-line').textContent = (s.fw_desc || 'ImmortalWrt 25.12') + ' · Linux ' + (s.kernel || '6.12') + ' · 负载 ' + s.load1;
     if (document.activeElement !== $('sys-hostname')) $('sys-hostname').value = s.hostname || 'GL-MT3600BE';
 
-    renderPorts(s.ports); renderClients(clients); renderPortForwards(s.port_forwards); renderWifi(s.wifi);
+    renderPortsTo('port-list', s.ports); renderPortsTo('port-list-net', s.ports);
+    renderClients(clients); renderPortForwards(s.port_forwards); renderWifi(s.wifi);
   }
 
   function refresh() { return ubus('router.hub', 'status').then(applyState).catch(function() {}); }
@@ -972,70 +916,28 @@ button, input, select { font-family: inherit; }
   $('login-form').addEventListener('submit', function(e) {
     e.preventDefault(); $('login-err').textContent = '';
     ubus('session', 'login', { username: $('login-user').value.trim(), password: $('login-pass').value })
-      .then(function(res) {
-        if (!res.ubus_rpc_session) throw new Error('FAIL');
-        sid = res.ubus_rpc_session; localStorage.setItem('zte_ubus_sid', sid);
-        $('login-pass').value = ''; showApp();
-      }).catch(function() { $('login-err').textContent = '账号或密码错误，请重试'; });
+      .then(function(res) { if (!res.ubus_rpc_session) throw new Error('FAIL'); sid = res.ubus_rpc_session; localStorage.setItem('zte_ubus_sid', sid); $('login-pass').value = ''; showApp(); })
+      .catch(function() { $('login-err').textContent = '账号或密码错误，请重试'; });
   });
-
   $('btn-logout').addEventListener('click', showLogin);
-  function doReboot() { askModal('重启路由器', '重启期间将短暂断开网络约 40 秒，确定立即重启吗？', function() { ubus('router.hub', 'reboot').then(function() { toast('路由器正在重启...'); }); }); }
-  $('btn-top-reboot').addEventListener('click', doReboot);
-  $('btn-sys-reboot').addEventListener('click', doReboot);
-
-  function toggleLed() {
-    var next = curSt && curSt.led_on ? 0 : 1;
-    ubus('router.hub', 'toggle_led', { enabled: next }).then(function() { toast(next ? '蓝灯已开启' : '夜间模式：指示灯已熄灭'); refresh(); });
-  }
-  $('sw-led').addEventListener('click', toggleLed);
-  $('sw-led-sys').addEventListener('click', toggleLed);
-
-  $('sw-dns').addEventListener('click', function() {
-    var next = curSt && curSt.dnsproxy_enabled === '1' ? 0 : 1;
-    ubus('router.hub', 'set_dnsproxy', { enabled: next, port: Number($('dns-port').value)||5453, upstream: $('dns-upstream').value.trim() })
-      .then(function(r) { toast(r.ok === false ? r.error : (next ? 'DNSProxy 已开启' : 'DNSProxy 已关闭')); refresh(); });
-  });
-  $('sw-pw2').addEventListener('click', function() {
-    var next = curSt && curSt.pw2_enabled === '1' ? 0 : 1;
-    ubus('router.hub', 'toggle_passwall2', { enabled: next })
-      .then(function(r) { toast(r.ok === false ? r.error : (next ? 'PassWall2 已开启' : 'PassWall2 已关闭')); refresh(); });
-  });
+  function doReboot() { askModal('重启路由器', '重启期间将短暂断网约 40 秒，确定立即重启吗？', function() { ubus('router.hub', 'reboot').then(function() { toast('路由器正在重启...'); }); }); }
+  $('btn-top-reboot').addEventListener('click', doReboot); $('btn-sys-reboot').addEventListener('click', doReboot);
+  function toggleLed() { var next = curSt && curSt.led_on ? 0 : 1; ubus('router.hub', 'toggle_led', { enabled: next }).then(function() { toast(next ? '蓝灯已开启' : '夜间模式：已熄灯'); refresh(); }); }
+  $('sw-led').addEventListener('click', toggleLed); $('sw-led-sys').addEventListener('click', toggleLed);
+  $('sw-dns').addEventListener('click', function() { var next = curSt && curSt.dnsproxy_enabled === '1' ? 0 : 1; ubus('router.hub', 'set_dnsproxy', { enabled: next, port: Number($('dns-port').value)||5453, upstream: $('dns-upstream').value.trim() }).then(function(r) { toast(r.ok === false ? r.error : (next ? 'DNSProxy 已开启' : 'DNSProxy 已关闭')); refresh(); }); });
+  $('sw-pw2').addEventListener('click', function() { var next = curSt && curSt.pw2_enabled === '1' ? 0 : 1; ubus('router.hub', 'toggle_passwall2', { enabled: next }).then(function(r) { toast(r.ok === false ? r.error : (next ? 'PassWall2 已开启' : 'PassWall2 已关闭')); refresh(); }); });
   $('btn-pw2-toggle').addEventListener('click', function() { $('sw-pw2').click(); });
-  $('sw-ar').addEventListener('click', function() {
-    var next = curSt && curSt.ar_enabled ? 0 : 1;
-    ubus('router.hub', 'set_auto_reboot', { enabled: next, day: $('ar-day').value, hour: Number($('ar-hour').value)||4, minute: Number($('ar-min').value)||0 })
-      .then(function() { toast(next ? '定时重启已开启' : '定时重启已关闭'); refresh(); });
-  });
-  $('btn-save-ar').addEventListener('click', function() {
-    ubus('router.hub', 'set_auto_reboot', { enabled: 1, day: $('ar-day').value, hour: Number($('ar-hour').value)||4, minute: Number($('ar-min').value)||0 })
-      .then(function() { toast('定时重启计划已保存并启用'); refresh(); });
-  });
-  $('btn-save-dns').addEventListener('click', function() {
-    var en = curSt && curSt.dnsproxy_enabled === '1' ? 1 : 0;
-    ubus('router.hub', 'set_dnsproxy', { enabled: en, port: Number($('dns-port').value)||5453, upstream: $('dns-upstream').value.trim() })
-      .then(function(r) { toast(r.ok === false ? r.error : 'DNSProxy 配置已保存生效'); refresh(); });
-  });
-  $('btn-test-dns').addEventListener('click', function() {
-    $('dns-test-out').textContent = '正在测试解析 baidu.com ...';
-    ubus('router.hub', 'test_dns').then(function(r) { $('dns-test-out').textContent = r.ok ? ('解析成功（' + r.ms + ' ms）：' + r.ips) : (r.error || '解析失败'); });
-  });
+  $('sw-ar').addEventListener('click', function() { var next = curSt && curSt.ar_enabled ? 0 : 1; ubus('router.hub', 'set_auto_reboot', { enabled: next, day: $('ar-day').value, hour: Number($('ar-hour').value)||4, minute: Number($('ar-min').value)||0 }).then(function() { toast(next ? '定时重启已开启' : '定时重启已关闭'); refresh(); }); });
+  $('btn-save-ar').addEventListener('click', function() { ubus('router.hub', 'set_auto_reboot', { enabled: 1, day: $('ar-day').value, hour: Number($('ar-hour').value)||4, minute: Number($('ar-min').value)||0 }).then(function() { toast('定时重启计划已保存'); refresh(); }); });
+  $('btn-save-dns').addEventListener('click', function() { var en = curSt && curSt.dnsproxy_enabled === '1' ? 1 : 0; ubus('router.hub', 'set_dnsproxy', { enabled: en, port: Number($('dns-port').value)||5453, upstream: $('dns-upstream').value.trim() }).then(function(r) { toast(r.ok === false ? r.error : 'DNSProxy 已保存生效'); refresh(); }); });
+  $('btn-test-dns').addEventListener('click', function() { $('dns-test-out').textContent = '正在测试解析 baidu.com ...'; ubus('router.hub', 'test_dns').then(function(r) { $('dns-test-out').textContent = r.ok ? ('解析成功（' + r.ms + ' ms）：' + r.ips) : (r.error || '解析失败'); }); });
   $('btn-flush-dns').addEventListener('click', function() { ubus('router.hub', 'action', { name: 'flush_dns' }).then(function() { toast('DNS 缓存已清空'); }); });
-  $('btn-add-pf').addEventListener('click', function() {
-    var sp = $('pf-sport').value.trim(), dip = $('pf-dip').value.trim();
-    if (!sp || !dip) { toast('请填写外部端口和内网 IP'); return; }
-    ubus('router.hub', 'add_portforward', { name: $('pf-name').value.trim(), proto: $('pf-proto').value, src_dport: sp, dest_ip: dip, dest_port: $('pf-dport').value.trim() })
-      .then(function() { toast('端口转发已添加'); $('pf-name').value=''; $('pf-sport').value=''; $('pf-dport').value=''; refresh(); });
-  });
-  $('btn-ping').addEventListener('click', function() {
-    $('ping-out').textContent = '正在 Ping ' + $('ping-host').value + ' ...';
-    ubus('router.hub', 'ping_test', { host: $('ping-host').value.trim() }).then(function(r) { $('ping-out').textContent = r.output || '无输出'; });
-  });
+  $('btn-add-pf').addEventListener('click', function() { var sp = $('pf-sport').value.trim(), dip = $('pf-dip').value.trim(); if (!sp || !dip) { toast('请填写外部端口和内网 IP'); return; } ubus('router.hub', 'add_portforward', { name: $('pf-name').value.trim(), proto: $('pf-proto').value, src_dport: sp, dest_ip: dip, dest_port: $('pf-dport').value.trim() }).then(function() { toast('端口转发已添加'); $('pf-name').value=''; $('pf-sport').value=''; $('pf-dport').value=''; refresh(); }); });
+  $('btn-ping').addEventListener('click', function() { $('ping-out').textContent = '正在 Ping ' + $('ping-host').value + ' ...'; ubus('router.hub', 'ping_test', { host: $('ping-host').value.trim() }).then(function(r) { $('ping-out').textContent = r.output || '无输出'; }); });
   $('btn-save-host').addEventListener('click', function() { ubus('router.hub', 'set_hostname', { hostname: $('sys-hostname').value.trim() }).then(function() { toast('主机名已更新'); refresh(); }); });
   $('btn-drop-cache').addEventListener('click', function() { ubus('router.hub', 'action', { name: 'drop_caches' }).then(function() { toast('系统页缓存已释放'); refresh(); }); });
   function reloadFw() { ubus('router.hub', 'action', { name: 'reload_firewall' }).then(function() { toast('防火墙已重载'); }); }
-  $('btn-reload-fw').addEventListener('click', reloadFw);
-  $('btn-adv-fw-reload').addEventListener('click', reloadFw);
+  $('btn-reload-fw').addEventListener('click', reloadFw); $('btn-adv-fw-reload').addEventListener('click', reloadFw);
   $('btn-load-logs').addEventListener('click', function() { $('log-out').textContent = '加载中...'; ubus('router.hub', 'get_logs').then(function(r) { $('log-out').textContent = r.logs || '暂无日志'; }); });
 
   if (sid) { ubus('router.hub', 'status').then(function(s) { showApp(); applyState(s); }).catch(showLogin); }
