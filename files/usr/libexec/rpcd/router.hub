@@ -218,13 +218,13 @@ case "$1" in
 			get_arp)
 				json_init
 				json_add_array entries
-				awk 'NR>1 {print $1, $4, $6, $3}' /proc/net/arp 2>/dev/null | while read -r aip amac adev aflags; do
-					[ -z "$aip" ] && continue
+				while read -r aip _hw aflags amac _mask adev; do
+					[ "$aip" = "IP" ] || [ -z "$aip" ] && continue
 					json_add_object ""
 					json_add_string ip "$aip"; json_add_string mac "$amac"
 					json_add_string dev "$adev"; json_add_string flags "$aflags"
 					json_close_object
-				done
+				done < /proc/net/arp
 				json_close_array
 				json_dump
 			;;
