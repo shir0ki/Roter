@@ -15,6 +15,9 @@ zram-swap
 dnsproxy
 luci-app-passwall2
 luci-i18n-passwall2-zh-cn
+xray-core
+v2ray-geoip
+v2ray-geosite
 
 # 常用可选软件包（去掉行首 # 即可在下次构建时打包）
 # luci-app-ttyd
