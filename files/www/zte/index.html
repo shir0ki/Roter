@@ -127,22 +127,19 @@ button, input, select { font-family: inherit; }
 .panel { display: none; flex-direction: column; gap: 18px; animation: fadeIn .18s ease; }
 .panel.active { display: flex; }
 
-/* Horizontal Sub-Tab Bar (Latest ZTE Wi-Fi 7 Style) */
+/* Horizontal Sub-Tab Bar (Full Wrap Pill Style for Complete ZTE Sub-Menus) */
 .subtabs {
-  display: flex; align-items: center; gap: 6px; border-bottom: 1px solid var(--border);
-  padding-bottom: 0; margin-bottom: 2px; overflow-x: auto;
+  display: flex; align-items: center; flex-wrap: wrap; gap: 6px;
+  background: var(--surface); border: 1px solid var(--border); border-radius: 14px;
+  padding: 8px 10px; box-shadow: var(--shadow);
 }
 .stab {
-  position: relative; padding: 10px 16px; border: none; background: transparent;
-  color: var(--text-2); font-size: 14px; font-weight: 600; cursor: pointer;
-  white-space: nowrap; transition: .16s;
+  padding: 7px 14px; border: 1px solid transparent; border-radius: 9px; background: transparent;
+  color: var(--text-2); font-size: 13px; font-weight: 600; cursor: pointer;
+  white-space: nowrap; transition: .15s; display: inline-flex; align-items: center; gap: 6px;
 }
-.stab:hover { color: var(--blue); }
-.stab.active { color: var(--blue); }
-.stab.active::after {
-  content: ""; position: absolute; left: 12px; right: 12px; bottom: 0; height: 2.5px;
-  border-radius: 3px 3px 0 0; background: var(--blue);
-}
+.stab:hover { color: var(--blue); background: var(--surface-sub); }
+.stab.active { color: var(--blue); background: var(--blue-soft); border-color: rgba(0,117,255,0.2); }
 .spane { display: none; flex-direction: column; gap: 16px; animation: fadeIn .18s ease; }
 .spane.active { display: flex; }
 
@@ -389,7 +386,7 @@ button, input, select { font-family: inherit; }
           </div>
         </section>
 
-        <!-- 2. 终端管理 -->
+        <!-- 2. 终端管理 (6子菜单) -->
         <section class="panel" id="panel-clients">
           <div class="subtabs">
             <button class="stab active" data-sub="cli-online">在线终端 <span class="pill pill-blue" id="cf-all">0</span></button>
@@ -397,6 +394,7 @@ button, input, select { font-family: inherit; }
             <button class="stab" data-sub="cli-qos">终端限速</button>
             <button class="stab" data-sub="cli-parent">家长控制</button>
             <button class="stab" data-sub="cli-static">静态 IP 绑定</button>
+            <button class="stab" data-sub="cli-arp">ARP 绑定列表</button>
           </div>
           <div class="spane active" id="sub-cli-online">
             <div class="card">
@@ -410,50 +408,66 @@ button, input, select { font-family: inherit; }
           </div>
           <div class="spane" id="sub-cli-qos">
             <div class="card">
-              <div class="card-hd"><h3 class="card-title">单终端上下行限速 (EQoS)</h3><span class="pill pill-warn">UI 已就位 · 可直达或接通后端</span></div>
-              <div class="setting-row"><div><div style="font-weight:700;">启用硬件辅助终端限速</div><div class="sub">按内网 IP 限制最大下载 / 上传速率，防止单台设备占满宽带。</div></div><a class="btn btn-pri" href="/cgi-bin/luci/admin/network/eqos" target="_blank">打开 EQoS 配置 ↗</a></div>
+              <div class="card-hd"><h3 class="card-title">单终端上下行限速 (EQoS)</h3><span class="pill pill-warn">UI 已就位 · 待接通表单</span></div>
+              <div class="setting-row"><div><div style="font-weight:700;">启用硬件辅助终端限速</div><div class="sub">按内网 IP 限制最大下载 / 上传速率，防止单台设备占满宽带。</div></div><a class="btn btn-pri btn-sm" href="/cgi-bin/luci/admin/network/eqos" target="_blank">打开 EQoS ↗</a></div>
             </div>
           </div>
           <div class="spane" id="sub-cli-parent">
             <div class="card">
-              <div class="card-hd"><h3 class="card-title">家长控制（定时断网 / 网址过滤）</h3><span class="pill pill-warn">待接通规则后端</span></div>
-              <div class="setting-row"><div><div style="font-weight:700;">青少年上网时段保护</div><div class="sub">支持为指定终端设置允许上网时间段（后续可直接接通 firewall 定时规则）。</div></div><button class="switch" onclick="toast('家长控制时段规则待接通后端')"></button></div>
+              <div class="card-hd"><h3 class="card-title">家长控制（上网时段 / 网址黑名单）</h3><span class="pill pill-warn">UI 已就位 · 待接通后端</span></div>
+              <div class="setting-row"><div><div style="font-weight:700;">青少年上网时段保护</div><div class="sub">为指定终端配置每日允许上网时间段，到点自动阻断外网。</div></div><button class="switch" onclick="toast('家长控制时段规则待接通后端')"></button></div>
+              <div class="setting-row"><div><div style="font-weight:700;">不良网址与游戏域名过滤</div><div class="sub">基于 dnsmasq / firewall 实现终端级域名屏蔽。</div></div><button class="switch" onclick="toast('网址过滤待接通后端')"></button></div>
             </div>
           </div>
           <div class="spane" id="sub-cli-static">
             <div class="card">
               <div class="card-hd"><h3 class="card-title">DHCP 静态地址分配 (IP/MAC 绑定)</h3><a class="btn btn-pri btn-sm" href="/cgi-bin/luci/admin/network/dhcp#tab.dhcp.leases" target="_blank">管理静态租约 ↗</a></div>
-              <div class="sub">可为常用设备固定 192.168.8.x 内网地址，配合端口转发或 PassWall2 设备分流使用。</div>
+              <div class="sub">为常用台式机、NAS 固定 192.168.8.x 内网地址，配合端口转发与代理分流使用。</div>
+            </div>
+          </div>
+          <div class="spane" id="sub-cli-arp">
+            <div class="card">
+              <div class="card-hd"><h3 class="card-title">ARP 静态绑定（防 ARP 欺骗）</h3><span class="pill pill-warn">UI 已就位 · 待接通后端</span></div>
+              <div class="sub">查看局域网 ARP 映射表并绑定关键设备的静态 IP-MAC 映射。</div>
             </div>
           </div>
         </section>
 
-        <!-- 3. Wi-Fi 设置 -->
+        <!-- 3. Wi-Fi 设置 (7子菜单) -->
         <section class="panel" id="panel-wifi">
           <div class="subtabs">
             <button class="stab active" data-sub="wifi-basic">基本设置</button>
             <button class="stab" data-sub="wifi-7">Wi-Fi 7 (MLO / 频宽)</button>
             <button class="stab" data-sub="wifi-guest">访客网络</button>
-            <button class="stab" data-sub="wifi-adv">无线高级与功率</button>
+            <button class="stab" data-sub="wifi-sched">定时开关 Wi-Fi</button>
+            <button class="stab" data-sub="wifi-adv">信道与发射功率</button>
+            <button class="stab" data-sub="wifi-mac">无线 MAC 过滤</button>
+            <button class="stab" data-sub="wifi-wds">无线中继 (WDS)</button>
           </div>
           <div class="spane active" id="sub-wifi-basic">
             <div class="card">
               <div class="card-hd"><h3 class="card-title">无线网络概览</h3><a class="btn btn-pri btn-sm" href="/cgi-bin/luci/admin/network/mtwifi_cfg" target="_blank">修改 SSID / 密码 ↗</a></div>
               <div class="grid-2" id="wifi-cards" style="margin-bottom:14px;"></div>
-              <div class="setting-row"><div><div style="font-weight:700;">双频合一 (2.4G / 5G 优选)</div><div class="sub">关闭后 2.4G 与 5G 独立显示，推荐保持当前 5G 专属高速连接。</div></div><button class="switch" onclick="toast('为防断网，无线开关请前往 MTK WiFi 页修改')"></button></div>
+              <div class="setting-row"><div><div style="font-weight:700;">双频合一 (2.4G / 5G 优选)</div><div class="sub">关闭后 2.4G 与 5G 独立显示，推荐保持当前 5G 专属高速连接。</div></div><button class="switch" onclick="toast('为防断网，无线配置请在 MTK WiFi 页调整')"></button></div>
             </div>
           </div>
           <div class="spane" id="sub-wifi-7">
             <div class="card">
               <div class="card-hd"><h3 class="card-title">Wi-Fi 7 专属特性 (MT7993 闭源驱动)</h3><span class="pill pill-ok">EHT160 已启用</span></div>
-              <div class="setting-row"><div><div style="font-weight:700;">MLO 多链路聚合操作</div><div class="sub">同时聚合 2.4GHz 与 5GHz 链路，提升吞吐与抗干扰能力。</div></div><a class="btn btn-sm" href="/cgi-bin/luci/admin/network/mtwifi_cfg" target="_blank">在 MTK 无线页配置 ↗</a></div>
-              <div class="setting-row"><div><div style="font-weight:700;">4096-QAM & 160MHz 超大频宽</div><div class="sub">当前 5GHz 工作在 EHT160 模式，理论协商速率最高 2882 Mbps。</div></div><span class="pill pill-blue">已激活</span></div>
+              <div class="setting-row"><div><div style="font-weight:700;">MLO 多链路聚合操作</div><div class="sub">同时聚合 2.4GHz 与 5GHz 链路，提升吞吐与抗干扰能力。</div></div><a class="btn btn-sm" href="/cgi-bin/luci/admin/network/mtwifi_cfg" target="_blank">MTK 无线页 ↗</a></div>
+              <div class="setting-row"><div><div style="font-weight:700;">4096-QAM & 160MHz 频宽</div><div class="sub">当前 5GHz 工作在 EHT160 模式，理论协商速率最高 2882 Mbps。</div></div><span class="pill pill-blue">已激活</span></div>
             </div>
           </div>
           <div class="spane" id="sub-wifi-guest">
             <div class="card">
-              <div class="card-hd"><h3 class="card-title">访客 Wi-Fi</h3><span class="pill pill-warn">待接通独立开关</span></div>
-              <div class="setting-row"><div><div style="font-weight:700;">启用访客专用无线网络</div><div class="sub">为来访客人提供独立 SSID 与内网隔离保护。</div></div><a class="btn btn-sm" href="/cgi-bin/luci/admin/network/mtwifi_cfg" target="_blank">前往配置 ↗</a></div>
+              <div class="card-hd"><h3 class="card-title">访客 Wi-Fi</h3><span class="pill pill-warn">UI 已就位 · 待接通后端</span></div>
+              <div class="setting-row"><div><div style="font-weight:700;">启用访客专用无线网络</div><div class="sub">支持独立 SSID、内网隔离、访客限速与定时关闭。</div></div><a class="btn btn-sm" href="/cgi-bin/luci/admin/network/mtwifi_cfg" target="_blank">前往配置 ↗</a></div>
+            </div>
+          </div>
+          <div class="spane" id="sub-wifi-sched">
+            <div class="card">
+              <div class="card-hd"><h3 class="card-title">Wi-Fi 定时开关</h3><span class="pill pill-warn">UI 已就位 · 待接通后端</span></div>
+              <div class="setting-row"><div><div style="font-weight:700;">按时段自动关闭/开启无线信号</div><div class="sub">可在夜间休息时段自动关闭 Wi-Fi 节能降辐射。</div></div><button class="switch" onclick="toast('Wi-Fi 定时开关待接通 cron 后端')"></button></div>
             </div>
           </div>
           <div class="spane" id="sub-wifi-adv">
@@ -462,15 +476,29 @@ button, input, select { font-family: inherit; }
               <div class="setting-row"><div><div style="font-weight:700;">信号发射功率调节</div><div class="sub">中兴经典三档模式（节能 / 标准 / 穿墙）</div></div><div class="seg"><button class="btn btn-sm" onclick="toast('待接通 MTK 功率接口')">节能</button><button class="btn btn-sm" onclick="toast('待接通 MTK 功率接口')">标准</button><button class="btn btn-sm btn-act" onclick="toast('当前默认穿墙满功率')">穿墙</button></div></div>
             </div>
           </div>
+          <div class="spane" id="sub-wifi-mac">
+            <div class="card">
+              <div class="card-hd"><h3 class="card-title">无线访问控制 (MAC 黑白名单)</h3><span class="pill pill-warn">UI 已就位 · 待接通后端</span></div>
+              <div class="sub">限制仅白名单内 MAC 地址可连接 Wi-Fi，或拉黑指定无线设备。</div>
+            </div>
+          </div>
+          <div class="spane" id="sub-wifi-wds">
+            <div class="card">
+              <div class="card-hd"><h3 class="card-title">无线中继 / 桥接 (ApCli / WDS)</h3><a class="btn btn-sm" href="/cgi-bin/luci/admin/network/mtwifi_cfg" target="_blank">MTK 中继设置 ↗</a></div>
+              <div class="sub">将 GL-MT3600BE 作为无线中继器连接上级路由器或酒店 Wi-Fi。</div>
+            </div>
+          </div>
         </section>
 
-        <!-- 4. 网络设置 -->
+        <!-- 4. 网络设置 (8子菜单) -->
         <section class="panel" id="panel-net">
           <div class="subtabs">
             <button class="stab active" data-sub="net-wan">上网设置 (WAN)</button>
             <button class="stab" data-sub="net-lan">局域网与 DHCP</button>
-            <button class="stab" data-sub="net-port">网口自定义</button>
+            <button class="stab" data-sub="net-port">双 2.5G 网口自定义</button>
+            <button class="stab" data-sub="net-mac">MAC 地址克隆</button>
             <button class="stab" data-sub="net-ipv6">IPv6 设置</button>
+            <button class="stab" data-sub="net-iptv">IPTV / VLAN</button>
             <button class="stab" data-sub="net-dns">DNS 与 DoH</button>
             <button class="stab" data-sub="net-pw2">PassWall2 代理</button>
           </div>
@@ -483,7 +511,7 @@ button, input, select { font-family: inherit; }
                 <div class="kv"><div class="sub">在线时长</div><div class="kv-val" id="n-wan-up">--</div></div>
                 <div class="kv"><div class="sub">累计下行 / 上行</div><div class="kv-val" id="n-wan-bytes">--</div></div>
               </div>
-              <a class="btn" href="/cgi-bin/luci/admin/network/network" target="_blank">修改上网方式 / MAC 克隆 ↗</a>
+              <a class="btn" href="/cgi-bin/luci/admin/network/network" target="_blank">修改拨号 / MTU / 接口设置 ↗</a>
             </div>
           </div>
           <div class="spane" id="sub-net-lan">
@@ -499,15 +527,27 @@ button, input, select { font-family: inherit; }
           </div>
           <div class="spane" id="sub-net-port">
             <div class="card">
-              <div class="card-hd"><h3 class="card-title">双 2.5G 物理网口自定义（中兴问天/巡天招牌）</h3><span class="pill pill-blue">只读视图</span></div>
+              <div class="card-hd"><h3 class="card-title">双 2.5G 物理网口自定义</h3><span class="pill pill-blue">只读视图</span></div>
               <div class="port-row" id="port-list-net" style="margin-bottom:14px;"></div>
-              <div class="sub">当前 eth0 为 WAN 2.5G，eth1 为 LAN 2.5G；如需自定义双 WAN 或端口角色可在接口页调整。</div>
+              <div class="sub">当前 eth0 为 WAN 2.5G，eth1 为 LAN 2.5G；支持在接口页切换双 WAN 或网口角色。</div>
+            </div>
+          </div>
+          <div class="spane" id="sub-net-mac">
+            <div class="card">
+              <div class="card-hd"><h3 class="card-title">WAN 口 MAC 地址克隆</h3><span class="pill pill-blue">保护中（防断网）</span></div>
+              <div class="setting-row"><div><div style="font-weight:700;">自定义 WAN 接口 MAC 地址</div><div class="sub">运营商绑定 MAC 时使用；按你的要求此处保持只读防误触。</div></div><a class="btn btn-sm" href="/cgi-bin/luci/admin/network/network" target="_blank">接口页修改 ↗</a></div>
             </div>
           </div>
           <div class="spane" id="sub-net-ipv6">
             <div class="card">
               <div class="card-hd"><h3 class="card-title">IPv6 开关与模式</h3><span class="pill pill-blue">LAN 已关闭 RA/DHCPv6 · 过滤 AAAA</span></div>
               <div class="setting-row"><div><div style="font-weight:700;">内网 IPv6 分配与解析</div><div class="sub">已按你的偏好关闭内网 IPv6 广播并过滤 AAAA 记录。</div></div><a class="btn btn-sm" href="/cgi-bin/luci/admin/network/network" target="_blank">高级设置 ↗</a></div>
+            </div>
+          </div>
+          <div class="spane" id="sub-net-iptv">
+            <div class="card">
+              <div class="card-hd"><h3 class="card-title">IPTV / VLAN 透传</h3><span class="pill pill-warn">UI 已就位 · 待接通后端</span></div>
+              <div class="sub">支持单线复用 IPTV 与 802.1Q VLAN Tag 配置（可在网络设备页配置桥接 VLAN）。</div>
             </div>
           </div>
           <div class="spane" id="sub-net-dns">
@@ -535,12 +575,16 @@ button, input, select { font-family: inherit; }
           </div>
         </section>
 
-        <!-- 5. 高级功能 -->
+        <!-- 5. 高级功能 (9子菜单) -->
         <section class="panel" id="panel-adv">
           <div class="subtabs">
-            <button class="stab active" data-sub="adv-pf">端口转发 & DMZ</button>
+            <button class="stab active" data-sub="adv-pf">端口转发</button>
+            <button class="stab" data-sub="adv-dmz">DMZ 主机</button>
             <button class="stab" data-sub="adv-upnp">UPnP</button>
-            <button class="stab" data-sub="adv-ddns">DDNS</button>
+            <button class="stab" data-sub="adv-ddns">动态域名 (DDNS)</button>
+            <button class="stab" data-sub="adv-route">静态路由表</button>
+            <button class="stab" data-sub="adv-wol">远程唤醒 (WOL)</button>
+            <button class="stab" data-sub="adv-vpn">VPN 服务</button>
             <button class="stab" data-sub="adv-hnat">硬件加速 (HNAT)</button>
             <button class="stab" data-sub="adv-fw">防火墙与安全</button>
           </div>
@@ -558,45 +602,72 @@ button, input, select { font-family: inherit; }
               </div>
             </div>
           </div>
+          <div class="spane" id="sub-adv-dmz">
+            <div class="card"><div class="card-hd"><h3 class="card-title">DMZ 主机</h3><span class="pill pill-warn">UI 已就位 · 待接通后端</span></div><div class="setting-row"><div><div style="font-weight:700;">将单台内网主机完全暴露给外网</div><div class="sub">非特殊游戏/测试场景建议优先使用精确端口转发。</div></div><button class="switch" onclick="toast('DMZ 主机待接通 firewall 后端')"></button></div></div>
+          </div>
           <div class="spane" id="sub-adv-upnp">
             <div class="card"><div class="card-hd"><h3 class="card-title">UPnP 自动端口映射</h3><a class="btn btn-pri btn-sm" href="/cgi-bin/luci/admin/services/upnp" target="_blank">打开 UPnP 管理 ↗</a></div><div class="sub">游戏机与 P2P 应用自动映射端口，固件已内置 luci-app-upnp。</div></div>
           </div>
           <div class="spane" id="sub-adv-ddns">
-            <div class="card"><div class="card-hd"><h3 class="card-title">动态域名 (DDNS)</h3><span class="pill pill-warn">待接通后端</span></div><div class="sub">可将变化的外网公网 IP 自动同步至固定域名，方便远程访问。</div></div>
+            <div class="card"><div class="card-hd"><h3 class="card-title">动态域名 (DDNS)</h3><span class="pill pill-warn">UI 已就位 · 待接通后端</span></div><div class="sub">将变化的外网公网 IP 自动同步至固定域名，方便远程访问。</div></div>
+          </div>
+          <div class="spane" id="sub-adv-route">
+            <div class="card"><div class="card-hd"><h3 class="card-title">静态路由表</h3><a class="btn btn-sm" href="/cgi-bin/luci/admin/network/routes" target="_blank">打开路由表 ↗</a></div><div class="sub">配置自定义目标网段、子网掩码与下一跳网关。</div></div>
+          </div>
+          <div class="spane" id="sub-adv-wol">
+            <div class="card"><div class="card-hd"><h3 class="card-title">局域网远程唤醒 (Wake-on-LAN)</h3><span class="pill pill-warn">UI 已就位 · 待接通后端</span></div><div class="sub">向指定 MAC 地址发送魔术包，一键远程开机家里台式机 / 黑苹果。</div></div>
+          </div>
+          <div class="spane" id="sub-adv-vpn">
+            <div class="card"><div class="card-hd"><h3 class="card-title">VPN 服务 (WireGuard / Tailscale / L2TP)</h3><span class="pill pill-warn">UI 已就位 · 待接通后端</span></div><div class="sub">支持组建异地加密隧道回家访问内网设备。</div></div>
           </div>
           <div class="spane" id="sub-adv-hnat">
             <div class="card"><div class="card-hd"><h3 class="card-title">MTK 硬件加速 (HNAT / WARP / TurboACC)</h3><a class="btn btn-pri btn-sm" href="/cgi-bin/luci/admin/network/turboacc" target="_blank">打开 TurboACC ↗</a></div><div class="sub">MT7987A 硬件 NAT 转发引擎，大幅降低 2.5G 高速转发时的 CPU 占用。</div></div>
           </div>
           <div class="spane" id="sub-adv-fw">
-            <div class="card"><div class="card-hd"><h3 class="card-title">防火墙与安全 (fw4)</h3></div><div class="seg"><button class="btn btn-pri" id="btn-adv-fw-reload">重载防火墙</button><a class="btn" href="/cgi-bin/luci/admin/network/firewall" target="_blank">防火墙高级规则 ↗</a></div></div>
+            <div class="card"><div class="card-hd"><h3 class="card-title">防火墙与安全 (fw4 / DoS 防护)</h3></div><div class="seg"><button class="btn btn-pri" id="btn-adv-fw-reload">重载防火墙</button><a class="btn" href="/cgi-bin/luci/admin/network/firewall" target="_blank">防火墙高级规则 ↗</a></div></div>
           </div>
         </section>
 
-        <!-- 6. Mesh 组网 -->
+        <!-- 6. Mesh 组网 (3子菜单) -->
         <section class="panel" id="panel-mesh">
-          <div class="card">
-            <div class="card-hd"><h3 class="card-title">Mesh 组网拓扑</h3><span class="pill pill-blue">单台主路由模式</span></div>
-            <div style="text-align:center;padding:28px 16px;">
-              <div style="display:inline-flex;width:72px;height:72px;border-radius:50%;background:var(--blue-soft);align-items:center;justify-content:center;margin-bottom:12px;">
-                <svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="#0075ff" stroke-width="1.8"><circle cx="12" cy="5" r="3"/><circle cx="5" cy="19" r="3"/><circle cx="19" cy="19" r="3"/><line x1="10.5" y1="7.5" x2="6.5" y2="16.5"/><line x1="13.5" y1="7.5" x2="17.5" y2="16.5"/></svg>
+          <div class="subtabs">
+            <button class="stab active" data-sub="mesh-topo">组网拓扑</button>
+            <button class="stab" data-sub="mesh-node">节点与回程设置</button>
+            <button class="stab" data-sub="mesh-roam">802.11k/v/r 漫游</button>
+          </div>
+          <div class="spane active" id="sub-mesh-topo">
+            <div class="card">
+              <div class="card-hd"><h3 class="card-title">Mesh 组网拓扑</h3><span class="pill pill-blue">单台主路由模式</span></div>
+              <div style="text-align:center;padding:24px 16px;">
+                <div style="display:inline-flex;width:70px;height:70px;border-radius:50%;background:var(--blue-soft);align-items:center;justify-content:center;margin-bottom:12px;">
+                  <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="#0075ff" stroke-width="1.8"><circle cx="12" cy="5" r="3"/><circle cx="5" cy="19" r="3"/><circle cx="19" cy="19" r="3"/><line x1="10.5" y1="7.5" x2="6.5" y2="16.5"/><line x1="13.5" y1="7.5" x2="17.5" y2="16.5"/></svg>
+                </div>
+                <div style="font-size:16px;font-weight:700;margin-bottom:6px;">当前主路由：GL-MT3600BE (Wi-Fi 7)</div>
+                <div class="sub">暂未检测到子路由节点；接入支持 EasyMesh 的副路由后将在此展示有线/无线回程拓扑。</div>
               </div>
-              <div style="font-size:16px;font-weight:700;margin-bottom:6px;">当前主路由：GL-MT3600BE (Wi-Fi 7)</div>
-              <div class="sub" style="margin-bottom:16px;">暂未检测到子路由节点；如需多台 OpenWrt 802.11r / EasyMesh 组网可在无线高级页配置。</div>
-              <a class="btn btn-pri" href="/cgi-bin/luci/admin/network/mtwifi_cfg" target="_blank">前往 EasyMesh / 漫游设置 ↗</a>
             </div>
           </div>
+          <div class="spane" id="sub-mesh-node">
+            <div class="card"><div class="card-hd"><h3 class="card-title">Mesh 节点与有线/无线回程</h3><a class="btn btn-sm" href="/cgi-bin/luci/admin/network/mtwifi_cfg" target="_blank">MTK EasyMesh ↗</a></div><div class="sub">管理子路由配对、优先有线回程与 Mesh 节点重启。</div></div>
+          </div>
+          <div class="spane" id="sub-mesh-roam">
+            <div class="card"><div class="card-hd"><h3 class="card-title">802.11k / v / r 无缝漫游</h3><a class="btn btn-sm" href="/cgi-bin/luci/admin/network/mtwifi_cfg" target="_blank">漫游参数页 ↗</a></div><div class="sub">开启快速漫游与弱信号踢除阈值，实现多房间无缝切换不掉线。</div></div>
+          </div>
         </section>
 
-        <!-- 7. 系统管理 -->
+        <!-- 7. 系统管理 (10子菜单) -->
         <section class="panel" id="panel-sys">
           <div class="subtabs">
             <button class="stab active" data-sub="sys-fan">散热与风扇</button>
             <button class="stab" data-sub="sys-hw">指示灯与拨杆</button>
             <button class="stab" data-sub="sys-ar">定时重启</button>
             <button class="stab" data-sub="sys-diag">网络诊断</button>
+            <button class="stab" data-sub="sys-pass">修改管理密码</button>
+            <button class="stab" data-sub="sys-time">时间与时区</button>
             <button class="stab" data-sub="sys-info">设备与内存</button>
+            <button class="stab" data-sub="sys-svc">启动项与服务</button>
             <button class="stab" data-sub="sys-log">系统日志</button>
-            <button class="stab" data-sub="sys-fw">升级与备份</button>
+            <button class="stab" data-sub="sys-fw">升级 / 备份 / 复位</button>
           </div>
           <div class="spane active" id="sub-sys-fan">
             <div class="card">
@@ -635,6 +706,18 @@ button, input, select { font-family: inherit; }
               <div class="log-box" id="ping-out" style="max-height:200px;">输入目标地址并点击“开始诊断”。</div>
             </div>
           </div>
+          <div class="spane" id="sub-sys-pass">
+            <div class="card">
+              <div class="card-hd"><h3 class="card-title">修改管理员密码与 SSH 密钥</h3><a class="btn btn-pri btn-sm" href="/cgi-bin/luci/admin/system/admin" target="_blank">管理权设置 ↗</a></div>
+              <div class="sub">更改路由器 root 登录密码、SSH 访问端口与公钥登录。</div>
+            </div>
+          </div>
+          <div class="spane" id="sub-sys-time">
+            <div class="card">
+              <div class="card-hd"><h3 class="card-title">系统时间与 NTP 同步</h3><span class="pill pill-ok">Asia/Shanghai (CST-8)</span></div>
+              <div class="setting-row"><div><div style="font-weight:700;">自动网络校时 (NTP)</div><div class="sub">当前已预设上海时区与阿里云时间服务器。</div></div><a class="btn btn-sm" href="/cgi-bin/luci/admin/system/system" target="_blank">时间设置 ↗</a></div>
+            </div>
+          </div>
           <div class="spane" id="sub-sys-info">
             <div class="card">
               <div class="card-hd"><h3 class="card-title">设备信息与内存维护</h3></div>
@@ -645,13 +728,19 @@ button, input, select { font-family: inherit; }
               <div class="seg"><button class="btn" id="btn-drop-cache">释放页缓存</button><button class="btn" id="btn-reload-fw">重载防火墙</button><button class="btn btn-danger" id="btn-sys-reboot">重启路由器</button></div>
             </div>
           </div>
+          <div class="spane" id="sub-sys-svc">
+            <div class="card">
+              <div class="card-hd"><h3 class="card-title">开机启动项与后台服务</h3><a class="btn btn-pri btn-sm" href="/cgi-bin/luci/admin/system/startup" target="_blank">打开启动项 ↗</a></div>
+              <div class="sub">统一管理 dnsproxy、fancontrol、passwall2、zram 等系统守护进程。</div>
+            </div>
+          </div>
           <div class="spane" id="sub-sys-log">
             <div class="card"><div class="card-hd"><h3 class="card-title">系统运行日志</h3><button class="btn btn-sm" id="btn-load-logs">刷新日志</button></div><div class="log-box" id="log-out">点击“刷新日志”加载最近 45 条系统日志。</div></div>
           </div>
           <div class="spane" id="sub-sys-fw">
             <div class="card">
-              <div class="card-hd"><h3 class="card-title">固件升级与配置备份</h3></div>
-              <div class="setting-row"><div><div style="font-weight:700;">本地固件升级 / 备份与恢复</div><div class="sub">上传 sysupgrade.bin 固件包或导出当前配置备份。</div></div><a class="btn btn-pri btn-sm" href="/cgi-bin/luci/admin/system/flash" target="_blank">备份与升级 ↗</a></div>
+              <div class="card-hd"><h3 class="card-title">固件升级、备份与恢复出厂</h3></div>
+              <div class="setting-row"><div><div style="font-weight:700;">本地固件升级 / 备份配置 / 恢复出厂设置</div><div class="sub">上传 sysupgrade.bin 固件包、导出配置或执行出厂重置。</div></div><a class="btn btn-pri btn-sm" href="/cgi-bin/luci/admin/system/flash" target="_blank">备份与升级 ↗</a></div>
               <div class="setting-row"><div><div style="font-weight:700;">GitHub 自动追更构建仓库</div><div class="sub">每周一凌晨 04:00 自动编译最新 6.12 闭源 Wi-Fi 7 固件。</div></div><a class="btn btn-sm" href="https://github.com/shir0ki/Roter/releases" target="_blank">查看 Releases ↗</a></div>
             </div>
           </div>
