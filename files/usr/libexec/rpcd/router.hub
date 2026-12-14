@@ -17,7 +17,7 @@ find_wifi_pair() {
 
 case "$1" in
 	list)
-		echo '{ "status": {}, "get_config": {}, "test_dns": {}, "ping_test": { "host": "str" }, "trace_test": { "host": "str" }, "get_logs": {}, "get_arp": {}, "get_routes": {}, "get_services": {}, "set_wan": { "proto": "str", "username": "str", "password": "str", "ipaddr": "str", "netmask": "str", "gateway": "str", "dns": "str", "mtu": "str" }, "set_lan": { "ipaddr": "str", "netmask": "str", "start": "str", "limit": "str", "leasetime": "str" }, "set_ipv6": { "enabled": 1, "filter_aaaa": 1 }, "set_wifi": { "band": "str", "enabled": 1, "ssid": "str", "key": "str", "encryption": "str", "hidden": 0, "channel": "str", "htmode": "str", "txpower": "str" }, "set_wifi_timer": { "enabled": 1, "off_time": "str", "on_time": "str" }, "set_nat": { "nat_type": "str", "hnat": 1, "sw_offload": 1 }, "add_static_route": { "target": "str", "mask": "str", "gw": "str", "metric": "str" }, "del_static_route": { "id": "str" }, "set_mac_clone": { "mode": "str", "mac": "str" }, "set_local_services": { "ssh_on": 1, "ssh_port": "str", "ssh_lan_only": 1, "wan_drop_ping": 1 }, "sync_time": { "epoch": 0 }, "set_ntp": { "enabled": 1, "tz": "str", "server1": "str", "server2": "str" }, "set_eqos": { "enabled": 1, "download": "str", "upload": "str" }, "add_eqos_dev": { "ip": "str", "download": "str", "upload": "str", "comment": "str" }, "del_eqos_dev": { "id": "str" }, "set_dnsproxy": { "enabled": 1, "port": 5453, "upstream": "str" }, "set_fan": { "preset": "str" }, "toggle_passwall2": { "enabled": 1 }, "toggle_portforward": { "enabled": 1 }, "toggle_portforward_id": { "id": "str", "enabled": 1 }, "add_portforward": { "name": "str", "proto": "str", "src_dport": "str", "dest_ip": "str", "dest_port": "str" }, "del_portforward": { "id": "str" }, "toggle_block_client": { "mac": "str", "name": "str", "block": 1 }, "add_static_lease": { "name": "str", "mac": "str", "ip": "str" }, "del_static_lease": { "id": "str" }, "add_parent_rule": { "name": "str", "mac": "str", "start_time": "str", "stop_time": "str", "weekdays": "str" }, "del_parent_rule": { "id": "str" }, "set_dmz": { "enabled": 1, "dest_ip": "str" }, "toggle_upnp": { "enabled": 1 }, "wake_lan": { "mac": "str" }, "toggle_led": { "enabled": 1 }, "set_auto_reboot": { "enabled": 1, "day": "str", "hour": 4, "minute": 0 }, "set_hostname": { "hostname": "str" }, "set_password": { "password": "str" }, "control_service": { "name": "str", "op": "str" }, "action": { "name": "str" }, "reboot": {} }'
+		echo '{ "status": {}, "get_config": {}, "test_dns": {}, "ping_test": { "host": "str" }, "trace_test": { "host": "str" }, "get_logs": {}, "get_arp": {}, "get_routes": {}, "get_services": {}, "set_wan": { "proto": "str", "username": "str", "password": "str", "ipaddr": "str", "netmask": "str", "gateway": "str", "dns": "str", "mtu": "str" }, "set_lan": { "ipaddr": "str", "netmask": "str", "start": "str", "limit": "str", "leasetime": "str" }, "set_ipv6": { "enabled": 1, "filter_aaaa": 1 }, "set_wifi": { "band": "str", "enabled": 1, "ssid": "str", "key": "str", "encryption": "str", "hidden": 0, "channel": "str", "htmode": "str", "txpower": "str" }, "set_wifi_timer": { "enabled": 1, "off_time": "str", "on_time": "str" }, "set_nat": { "nat_type": "str", "hnat": 1, "sw_offload": 1 }, "add_static_route": { "target": "str", "mask": "str", "gw": "str", "metric": "str" }, "del_static_route": { "id": "str" }, "set_mac_clone": { "mode": "str", "mac": "str" }, "set_local_services": { "ssh_on": 1, "ssh_port": "str", "ssh_lan_only": 1, "wan_drop_ping": 1 }, "sync_time": { "epoch": 0 }, "set_ntp": { "enabled": 1, "tz": "str", "server1": "str", "server2": "str" }, "set_hosts": { "content": "str" }, "set_eqos": { "enabled": 1, "download": "str", "upload": "str" }, "add_eqos_dev": { "ip": "str", "download": "str", "upload": "str", "comment": "str" }, "del_eqos_dev": { "id": "str" }, "set_dnsproxy": { "enabled": 1, "port": 5453, "upstream": "str" }, "set_fan": { "preset": "str" }, "toggle_passwall2": { "enabled": 1 }, "toggle_portforward": { "enabled": 1 }, "toggle_portforward_id": { "id": "str", "enabled": 1 }, "add_portforward": { "name": "str", "proto": "str", "src_dport": "str", "dest_ip": "str", "dest_port": "str" }, "del_portforward": { "id": "str" }, "toggle_block_client": { "mac": "str", "name": "str", "block": 1 }, "add_static_lease": { "name": "str", "mac": "str", "ip": "str" }, "del_static_lease": { "id": "str" }, "add_parent_rule": { "name": "str", "mac": "str", "start_time": "str", "stop_time": "str", "weekdays": "str" }, "del_parent_rule": { "id": "str" }, "set_dmz": { "enabled": 1, "dest_ip": "str" }, "toggle_upnp": { "enabled": 1 }, "wake_lan": { "mac": "str" }, "toggle_led": { "enabled": 1 }, "set_auto_reboot": { "enabled": 1, "day": "str", "hour": 4, "minute": 0 }, "set_hostname": { "hostname": "str" }, "set_password": { "password": "str" }, "control_service": { "name": "str", "op": "str" }, "action": { "name": "str" }, "reboot": {} }'
 	;;
 	call)
 		case "$2" in
@@ -380,6 +380,9 @@ case "$1" in
 				json_add_string server1 "$(echo "$ntp_srvs" | awk '{print $1}')"
 				json_add_string server2 "$(echo "$ntp_srvs" | awk '{print $2}')"
 				json_close_object
+
+				hosts_raw=$(cat /etc/hosts 2>/dev/null || echo "")
+				json_add_string hosts "$hosts_raw"
 
 				json_dump
 			;;
@@ -839,6 +842,12 @@ case "$1" in
 				uci commit system
 				/etc/init.d/system reload >/dev/null 2>&1
 				/etc/init.d/sysntpd restart >/dev/null 2>&1
+				json_init; json_add_boolean ok 1; json_dump
+			;;
+			set_hosts)
+				read -r input; json_load "$input"; json_get_var content content
+				printf '%s\n' "$content" > /etc/hosts
+				/etc/init.d/dnsmasq reload >/dev/null 2>&1
 				json_init; json_add_boolean ok 1; json_dump
 			;;
 			ping_test)

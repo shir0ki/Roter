@@ -21,6 +21,7 @@
 					"set_local_services",
 					"sync_time",
 					"set_ntp",
+					"set_hosts",
 					"set_eqos",
 					"add_eqos_dev",
 					"del_eqos_dev",
