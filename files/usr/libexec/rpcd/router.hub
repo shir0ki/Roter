@@ -1,6 +1,20 @@
 #!/bin/sh
 . /usr/share/libubox/jshn.sh
 
+# Auto-detect 5g / 2g wifi-device & wifi-iface (works on MT7993 mtwifi and standard mac80211)
+find_wifi_pair() {
+	local target_band="$1" d b i
+	for d in $(uci show wireless 2>/dev/null | grep '=wifi-device$' | cut -d'.' -f2 | cut -d'=' -f1); do
+		b=$(uci -q get "wireless.${d}.band")
+		if [ "$b" = "$target_band" ]; then
+			i=$(uci show wireless 2>/dev/null | grep "\.device='${d}'" | head -n 1 | cut -d'.' -f2)
+			echo "${d} ${i}"
+			return 0
+		fi
+	done
+	return 1
+}
+
 case "$1" in
 	list)
 		echo '{ "status": {}, "get_config": {}, "test_dns": {}, "ping_test": { "host": "str" }, "get_logs": {}, "get_arp": {}, "get_routes": {}, "get_services": {}, "set_wan": { "proto": "str", "username": "str", "password": "str", "ipaddr": "str", "netmask": "str", "gateway": "str", "dns": "str", "mtu": "str" }, "set_lan": { "ipaddr": "str", "netmask": "str", "start": "str", "limit": "str", "leasetime": "str" }, "set_ipv6": { "enabled": 1, "filter_aaaa": 1 }, "set_wifi": { "band": "str", "enabled": 1, "ssid": "str", "key": "str", "encryption": "str", "hidden": 0, "channel": "str", "htmode": "str", "txpower": "str" }, "set_eqos": { "enabled": 1, "download": "str", "upload": "str" }, "add_eqos_dev": { "ip": "str", "download": "str", "upload": "str", "comment": "str" }, "del_eqos_dev": { "id": "str" }, "set_dnsproxy": { "enabled": 1, "port": 5453, "upstream": "str" }, "set_fan": { "preset": "str" }, "toggle_passwall2": { "enabled": 1 }, "toggle_portforward": { "enabled": 1 }, "toggle_portforward_id": { "id": "str", "enabled": 1 }, "add_portforward": { "name": "str", "proto": "str", "src_dport": "str", "dest_ip": "str", "dest_port": "str" }, "del_portforward": { "id": "str" }, "toggle_block_client": { "mac": "str", "name": "str", "block": 1 }, "add_static_lease": { "name": "str", "mac": "str", "ip": "str" }, "del_static_lease": { "id": "str" }, "add_parent_rule": { "name": "str", "mac": "str", "start_time": "str", "stop_time": "str", "weekdays": "str" }, "del_parent_rule": { "id": "str" }, "set_dmz": { "enabled": 1, "dest_ip": "str" }, "toggle_upnp": { "enabled": 1 }, "wake_lan": { "mac": "str" }, "toggle_led": { "enabled": 1 }, "set_auto_reboot": { "enabled": 1, "day": "str", "hour": 4, "minute": 0 }, "set_hostname": { "hostname": "str" }, "set_password": { "password": "str" }, "control_service": { "name": "str", "op": "str" }, "action": { "name": "str" }, "reboot": {} }'
@@ -240,29 +254,35 @@ case "$1" in
 				json_close_object
 
 				json_add_object wifi_5g
-				d5=$(uci -q get wireless.MT7993_1_2.disabled || echo 0)
-				i5=$(uci -q get wireless.default_MT7993_1_2.disabled || echo 0)
+				pair5=$(find_wifi_pair 5g)
+				dev5=$(echo "$pair5" | awk '{print $1}'); if5=$(echo "$pair5" | awk '{print $2}')
+				[ -z "$dev5" ] && dev5="MT7993_1_2"; [ -z "$if5" ] && if5="default_MT7993_1_2"
+				d5=$(uci -q get "wireless.${dev5}.disabled" || echo 0)
+				i5=$(uci -q get "wireless.${if5}.disabled" || echo 0)
 				en5=1; [ "$d5" = "1" ] || [ "$i5" = "1" ] && en5=0
 				json_add_int enabled "$en5"
-				json_add_string ssid "$(uci -q get wireless.default_MT7993_1_2.ssid || echo '')"
-				json_add_string encryption "$(uci -q get wireless.default_MT7993_1_2.encryption || echo 'sae-mixed')"
-				json_add_string hidden "$(uci -q get wireless.default_MT7993_1_2.hidden || echo '0')"
-				json_add_string channel "$(uci -q get wireless.MT7993_1_2.channel || echo 'auto')"
-				json_add_string htmode "$(uci -q get wireless.MT7993_1_2.htmode || echo 'EHT160')"
-				json_add_string txpower "$(uci -q get wireless.MT7993_1_2.txpower || echo '100')"
+				json_add_string ssid "$(uci -q get wireless.${if5}.ssid || echo '')"
+				json_add_string encryption "$(uci -q get wireless.${if5}.encryption || echo 'sae-mixed')"
+				json_add_string hidden "$(uci -q get wireless.${if5}.hidden || echo '0')"
+				json_add_string channel "$(uci -q get wireless.${dev5}.channel || echo 'auto')"
+				json_add_string htmode "$(uci -q get wireless.${dev5}.htmode || echo 'EHT160')"
+				json_add_string txpower "$(uci -q get wireless.${dev5}.txpower || echo '100')"
 				json_close_object
 
 				json_add_object wifi_2g
-				d2=$(uci -q get wireless.MT7993_1_1.disabled || echo 0)
-				i2=$(uci -q get wireless.default_MT7993_1_1.disabled || echo 0)
+				pair2=$(find_wifi_pair 2g)
+				dev2=$(echo "$pair2" | awk '{print $1}'); if2=$(echo "$pair2" | awk '{print $2}')
+				[ -z "$dev2" ] && dev2="MT7993_1_1"; [ -z "$if2" ] && if2="default_MT7993_1_1"
+				d2=$(uci -q get "wireless.${dev2}.disabled" || echo 0)
+				i2=$(uci -q get "wireless.${if2}.disabled" || echo 0)
 				en2=1; [ "$d2" = "1" ] || [ "$i2" = "1" ] && en2=0
 				json_add_int enabled "$en2"
-				json_add_string ssid "$(uci -q get wireless.default_MT7993_1_1.ssid || echo '')"
-				json_add_string encryption "$(uci -q get wireless.default_MT7993_1_1.encryption || echo 'sae-mixed')"
-				json_add_string hidden "$(uci -q get wireless.default_MT7993_1_1.hidden || echo '0')"
-				json_add_string channel "$(uci -q get wireless.MT7993_1_1.channel || echo 'auto')"
-				json_add_string htmode "$(uci -q get wireless.MT7993_1_1.htmode || echo 'EHT40')"
-				json_add_string txpower "$(uci -q get wireless.MT7993_1_1.txpower || echo '100')"
+				json_add_string ssid "$(uci -q get wireless.${if2}.ssid || echo '')"
+				json_add_string encryption "$(uci -q get wireless.${if2}.encryption || echo 'sae-mixed')"
+				json_add_string hidden "$(uci -q get wireless.${if2}.hidden || echo '0')"
+				json_add_string channel "$(uci -q get wireless.${dev2}.channel || echo 'auto')"
+				json_add_string htmode "$(uci -q get wireless.${dev2}.htmode || echo 'EHT40')"
+				json_add_string txpower "$(uci -q get wireless.${dev2}.txpower || echo '100')"
 				json_close_object
 
 				json_add_object eqos
@@ -342,10 +362,10 @@ case "$1" in
 				json_get_var band band; json_get_var enabled enabled; json_get_var ssid ssid
 				json_get_var key key; json_get_var encryption encryption; json_get_var hidden hidden
 				json_get_var channel channel; json_get_var htmode htmode; json_get_var txpower txpower
-				if [ "$band" = "2g" ]; then
-					dev="MT7993_1_1"; iface="default_MT7993_1_1"
-				else
-					dev="MT7993_1_2"; iface="default_MT7993_1_2"
+				pair=$(find_wifi_pair "$band")
+				dev=$(echo "$pair" | awk '{print $1}'); iface=$(echo "$pair" | awk '{print $2}')
+				if [ -z "$dev" ]; then
+					if [ "$band" = "2g" ]; then dev="MT7993_1_1"; iface="default_MT7993_1_1"; else dev="MT7993_1_2"; iface="default_MT7993_1_2"; fi
 				fi
 				if [ "$enabled" = "1" ]; then
 					uci set "wireless.${dev}.disabled=0"
