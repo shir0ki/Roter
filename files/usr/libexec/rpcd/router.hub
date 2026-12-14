@@ -3,7 +3,7 @@
 
 case "$1" in
 	list)
-		echo '{ "status": {}, "test_dns": {}, "set_dnsproxy": { "enabled": 1, "port": 5453, "upstream": "str" }, "set_fan": { "preset": "str" }, "toggle_passwall2": { "enabled": 1 }, "toggle_portforward": { "enabled": 1 }, "action": { "name": "str" } }'
+		echo '{ "status": {}, "test_dns": {}, "set_dnsproxy": { "enabled": 1, "port": 5453, "upstream": "str" }, "set_fan": { "preset": "str" }, "toggle_passwall2": { "enabled": 1 }, "toggle_portforward": { "enabled": 1 }, "toggle_led": { "enabled": 1 }, "action": { "name": "str" } }'
 	;;
 	call)
 		case "$2" in
@@ -19,6 +19,20 @@ case "$1" in
 				swap_free=$(awk '/SwapFree:/ {print $2}' /proc/meminfo 2>/dev/null || echo 0)
 				uptime_sec=$(awk '{print int($1)}' /proc/uptime 2>/dev/null || echo 0)
 				load1=$(awk '{print $1}' /proc/loadavg 2>/dev/null || echo "0.00")
+
+				wan_json=$(ubus call network.interface.wan status 2>/dev/null)
+				wan_up=0
+				echo "$wan_json" | grep -q '"up": true' && wan_up=1
+				wan_dev=$(echo "$wan_json" | awk -F'"' '/"l3_device":/ {print $4; exit}')
+				[ -z "$wan_dev" ] && wan_dev="eth0"
+				wan_ip=$(echo "$wan_json" | awk -F'"' '/"address":/ {print $4; exit}')
+				[ -z "$wan_ip" ] && wan_ip="--"
+				wan_rx=$(cat "/sys/class/net/${wan_dev}/statistics/rx_bytes" 2>/dev/null || echo 0)
+				wan_tx=$(cat "/sys/class/net/${wan_dev}/statistics/tx_bytes" 2>/dev/null || echo 0)
+
+				led_val=$(cat /sys/class/leds/blue:status/brightness 2>/dev/null || echo 0)
+				led_on=0
+				[ "${led_val:-0}" -gt 0 ] 2>/dev/null && led_on=1
 
 				dnsproxy_running=0
 				pgrep -f "/usr/bin/dnsproxy" >/dev/null 2>&1 && dnsproxy_running=1
@@ -56,6 +70,12 @@ case "$1" in
 				json_add_int swap_free "$swap_free"
 				json_add_int uptime "$uptime_sec"
 				json_add_string load1 "$load1"
+				json_add_int wan_up "$wan_up"
+				json_add_string wan_dev "$wan_dev"
+				json_add_string wan_ip "$wan_ip"
+				json_add_string wan_rx "$wan_rx"
+				json_add_string wan_tx "$wan_tx"
+				json_add_int led_on "$led_on"
 				json_add_int dnsproxy_running "$dnsproxy_running"
 				json_add_int dnsmasq_running "$dnsmasq_running"
 				json_add_int fan_running "$fan_running"
@@ -68,6 +88,23 @@ case "$1" in
 				json_add_string fan_manual "$fan_manual"
 				json_add_string pw2_enabled "$pw2_enabled"
 				json_add_string pf_enabled "$pf_enabled"
+
+				json_add_array clients
+				if [ -f /tmp/dhcp.leases ]; then
+					while read -r _exp mac ip name _cid; do
+						[ -z "$ip" ] && continue
+						[ "$name" = "*" ] && name="未知设备"
+						active=0
+						grep -q "^${ip} .* 0x2 " /proc/net/arp 2>/dev/null && active=1
+						json_add_object ""
+						json_add_string name "$name"
+						json_add_string ip "$ip"
+						json_add_string mac "$mac"
+						json_add_int active "$active"
+						json_close_object
+					done < /tmp/dhcp.leases
+				fi
+				json_close_array
 				json_dump
 			;;
 			test_dns)
@@ -189,6 +226,23 @@ case "$1" in
 					uci set "firewall.${pf_idx}.enabled=${enabled:-0}"
 					uci commit firewall
 					/etc/init.d/firewall reload >/dev/null 2>&1
+				fi
+				json_init
+				json_add_boolean ok 1
+				json_dump
+			;;
+			toggle_led)
+				read -r input
+				json_load "$input"
+				json_get_var enabled enabled
+				if [ "$enabled" = "1" ]; then
+					echo none > /sys/class/leds/blue:status/trigger 2>/dev/null || true
+					echo 255 > /sys/class/leds/blue:status/brightness 2>/dev/null || true
+				else
+					echo none > /sys/class/leds/blue:status/trigger 2>/dev/null || true
+					echo 0 > /sys/class/leds/blue:status/brightness 2>/dev/null || true
+					echo none > /sys/class/leds/white:status/trigger 2>/dev/null || true
+					echo 0 > /sys/class/leds/white:status/brightness 2>/dev/null || true
 				fi
 				json_init
 				json_add_boolean ok 1

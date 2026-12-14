@@ -8,7 +8,7 @@
 		},
 		"write": {
 			"ubus": {
-				"router.hub": [ "set_dnsproxy", "set_fan", "toggle_passwall2", "toggle_portforward", "action" ]
+				"router.hub": [ "set_dnsproxy", "set_fan", "toggle_passwall2", "toggle_portforward", "toggle_led", "action" ]
 			}
 		}
 	}
