@@ -17,7 +17,7 @@ find_wifi_pair() {
 
 case "$1" in
 	list)
-		echo '{ "status": {}, "get_config": {}, "test_dns": {}, "ping_test": { "host": "str" }, "get_logs": {}, "get_arp": {}, "get_routes": {}, "get_services": {}, "set_wan": { "proto": "str", "username": "str", "password": "str", "ipaddr": "str", "netmask": "str", "gateway": "str", "dns": "str", "mtu": "str" }, "set_lan": { "ipaddr": "str", "netmask": "str", "start": "str", "limit": "str", "leasetime": "str" }, "set_ipv6": { "enabled": 1, "filter_aaaa": 1 }, "set_wifi": { "band": "str", "enabled": 1, "ssid": "str", "key": "str", "encryption": "str", "hidden": 0, "channel": "str", "htmode": "str", "txpower": "str" }, "set_eqos": { "enabled": 1, "download": "str", "upload": "str" }, "add_eqos_dev": { "ip": "str", "download": "str", "upload": "str", "comment": "str" }, "del_eqos_dev": { "id": "str" }, "set_dnsproxy": { "enabled": 1, "port": 5453, "upstream": "str" }, "set_fan": { "preset": "str" }, "toggle_passwall2": { "enabled": 1 }, "toggle_portforward": { "enabled": 1 }, "toggle_portforward_id": { "id": "str", "enabled": 1 }, "add_portforward": { "name": "str", "proto": "str", "src_dport": "str", "dest_ip": "str", "dest_port": "str" }, "del_portforward": { "id": "str" }, "toggle_block_client": { "mac": "str", "name": "str", "block": 1 }, "add_static_lease": { "name": "str", "mac": "str", "ip": "str" }, "del_static_lease": { "id": "str" }, "add_parent_rule": { "name": "str", "mac": "str", "start_time": "str", "stop_time": "str", "weekdays": "str" }, "del_parent_rule": { "id": "str" }, "set_dmz": { "enabled": 1, "dest_ip": "str" }, "toggle_upnp": { "enabled": 1 }, "wake_lan": { "mac": "str" }, "toggle_led": { "enabled": 1 }, "set_auto_reboot": { "enabled": 1, "day": "str", "hour": 4, "minute": 0 }, "set_hostname": { "hostname": "str" }, "set_password": { "password": "str" }, "control_service": { "name": "str", "op": "str" }, "action": { "name": "str" }, "reboot": {} }'
+		echo '{ "status": {}, "get_config": {}, "test_dns": {}, "ping_test": { "host": "str" }, "trace_test": { "host": "str" }, "get_logs": {}, "get_arp": {}, "get_routes": {}, "get_services": {}, "set_wan": { "proto": "str", "username": "str", "password": "str", "ipaddr": "str", "netmask": "str", "gateway": "str", "dns": "str", "mtu": "str" }, "set_lan": { "ipaddr": "str", "netmask": "str", "start": "str", "limit": "str", "leasetime": "str" }, "set_ipv6": { "enabled": 1, "filter_aaaa": 1 }, "set_wifi": { "band": "str", "enabled": 1, "ssid": "str", "key": "str", "encryption": "str", "hidden": 0, "channel": "str", "htmode": "str", "txpower": "str" }, "set_wifi_timer": { "enabled": 1, "off_time": "str", "on_time": "str" }, "set_nat": { "nat_type": "str", "hnat": 1, "sw_offload": 1 }, "add_static_route": { "target": "str", "mask": "str", "gw": "str", "metric": "str" }, "del_static_route": { "id": "str" }, "set_mac_clone": { "mode": "str", "mac": "str" }, "set_local_services": { "ssh_on": 1, "ssh_port": "str", "ssh_lan_only": 1, "wan_drop_ping": 1 }, "sync_time": { "epoch": 0 }, "set_ntp": { "enabled": 1, "server1": "str", "server2": "str" }, "set_eqos": { "enabled": 1, "download": "str", "upload": "str" }, "add_eqos_dev": { "ip": "str", "download": "str", "upload": "str", "comment": "str" }, "del_eqos_dev": { "id": "str" }, "set_dnsproxy": { "enabled": 1, "port": 5453, "upstream": "str" }, "set_fan": { "preset": "str" }, "toggle_passwall2": { "enabled": 1 }, "toggle_portforward": { "enabled": 1 }, "toggle_portforward_id": { "id": "str", "enabled": 1 }, "add_portforward": { "name": "str", "proto": "str", "src_dport": "str", "dest_ip": "str", "dest_port": "str" }, "del_portforward": { "id": "str" }, "toggle_block_client": { "mac": "str", "name": "str", "block": 1 }, "add_static_lease": { "name": "str", "mac": "str", "ip": "str" }, "del_static_lease": { "id": "str" }, "add_parent_rule": { "name": "str", "mac": "str", "start_time": "str", "stop_time": "str", "weekdays": "str" }, "del_parent_rule": { "id": "str" }, "set_dmz": { "enabled": 1, "dest_ip": "str" }, "toggle_upnp": { "enabled": 1 }, "wake_lan": { "mac": "str" }, "toggle_led": { "enabled": 1 }, "set_auto_reboot": { "enabled": 1, "day": "str", "hour": 4, "minute": 0 }, "set_hostname": { "hostname": "str" }, "set_password": { "password": "str" }, "control_service": { "name": "str", "op": "str" }, "action": { "name": "str" }, "reboot": {} }'
 	;;
 	call)
 		case "$2" in
@@ -609,10 +609,132 @@ case "$1" in
 				json_init
 				if [ "$rc" -eq 0 ] && [ -n "$ips" ]; then
 					json_add_boolean ok 1; json_add_int ms "$ms"; json_add_string ips "$ips"
+					json_add_string output "DNS 解析成功 (${ms} ms): ${ips}"
 				else
 					json_add_boolean ok 0; json_add_string error "DNS 解析失败，请检查 DoH 地址或网络"
+					json_add_string output "DNS 解析失败，请检查 DoH 地址或网络"
 				fi
 				json_dump
+			;;
+			trace_test)
+				read -r input; json_load "$input"; json_get_var host host
+				clean=$(echo "$host" | tr -cd 'a-zA-Z0-9._-')
+				[ -z "$clean" ] && clean="223.5.5.5"
+				out=$(traceroute -n -m 12 -w 2 "$clean" 2>&1 || echo "traceroute 不可用")
+				json_init; json_add_boolean ok 1; json_add_string host "$clean"; json_add_string output "$out"; json_dump
+			;;
+			set_wifi_timer)
+				read -r input; json_load "$input"
+				json_get_var enabled enabled; json_get_var off_time off_time; json_get_var on_time on_time
+				mkdir -p /etc/crontabs; touch /etc/crontabs/root
+				sed -i '/ZTE-WIFI-TIMER/d' /etc/crontabs/root
+				if [ "$enabled" = "1" ]; then
+					off_h=$(echo "$off_time" | cut -d':' -f1); off_m=$(echo "$off_time" | cut -d':' -f2)
+					on_h=$(echo "$on_time" | cut -d':' -f1); on_m=$(echo "$on_time" | cut -d':' -f2)
+					echo "${off_m:-0} ${off_h:-23} * * * /sbin/wifi down # ZTE-WIFI-TIMER" >> /etc/crontabs/root
+					echo "${on_m:-0} ${on_h:-7} * * * /sbin/wifi up # ZTE-WIFI-TIMER" >> /etc/crontabs/root
+				fi
+				/etc/init.d/cron enable >/dev/null 2>&1
+				/etc/init.d/cron restart >/dev/null 2>&1
+				json_init; json_add_boolean ok 1; json_dump
+			;;
+			set_nat)
+				read -r input; json_load "$input"
+				json_get_var nat_type nat_type; json_get_var hnat hnat; json_get_var sw_offload sw_offload
+				if [ "$nat_type" = "fullcone" ]; then
+					uci set firewall.@defaults[0].fullcone='1'
+				else
+					uci set firewall.@defaults[0].fullcone='0'
+				fi
+				uci set firewall.@defaults[0].flow_offloading="${sw_offload:-0}"
+				uci commit firewall
+				/etc/init.d/firewall reload >/dev/null 2>&1
+				if [ -w /sys/kernel/debug/hnat/hook_toggle ]; then
+					echo "${hnat:-1}" > /sys/kernel/debug/hnat/hook_toggle 2>/dev/null || true
+				fi
+				json_init; json_add_boolean ok 1; json_dump
+			;;
+			add_static_route)
+				read -r input; json_load "$input"
+				json_get_var target target; json_get_var mask mask; json_get_var gw gw; json_get_var metric metric
+				if [ -n "$target" ] && [ -n "$gw" ]; then
+					uci add network route >/dev/null
+					uci set network.@route[-1].interface='lan'
+					uci set network.@route[-1].target="$target"
+					uci set network.@route[-1].netmask="${mask:-255.255.255.0}"
+					uci set network.@route[-1].gateway="$gw"
+					[ -n "$metric" ] && uci set network.@route[-1].metric="$metric"
+					uci commit network
+					/etc/init.d/network reload >/dev/null 2>&1
+				fi
+				json_init; json_add_boolean ok 1; json_dump
+			;;
+			del_static_route)
+				read -r input; json_load "$input"; json_get_var id id
+				if [ -n "$id" ]; then
+					uci -q delete "network.${id}"
+					uci commit network
+					/etc/init.d/network reload >/dev/null 2>&1
+				fi
+				json_init; json_add_boolean ok 1; json_dump
+			;;
+			set_mac_clone)
+				read -r input; json_load "$input"
+				json_get_var mode mode; json_get_var mac mac
+				wan_dev=$(uci -q get network.wan.device || echo eth0)
+				if [ "$mode" = "custom" ] && [ -n "$mac" ]; then
+					uci set network.wan_mac=device
+					uci set network.wan_mac.name="$wan_dev"
+					uci set network.wan_mac.macaddr="$mac"
+				else
+					uci -q delete network.wan_mac
+				fi
+				uci commit network
+				(sleep 1 && ifup wan) >/dev/null 2>&1 &
+				json_init; json_add_boolean ok 1; json_dump
+			;;
+			set_local_services)
+				read -r input; json_load "$input"
+				json_get_var ssh_on ssh_on; json_get_var ssh_port ssh_port; json_get_var ssh_lan_only ssh_lan_only; json_get_var wan_drop_ping wan_drop_ping
+				if [ -n "$ssh_port" ]; then
+					uci set dropbear.@dropbear[0].Port="$ssh_port"
+				fi
+				if [ "$ssh_lan_only" = "1" ]; then
+					uci set dropbear.@dropbear[0].Interface='lan'
+				else
+					uci -q delete dropbear.@dropbear[0].Interface
+				fi
+				uci commit dropbear
+				if [ "$ssh_on" = "1" ]; then
+					/etc/init.d/dropbear enable >/dev/null 2>&1
+					/etc/init.d/dropbear restart >/dev/null 2>&1
+				else
+					/etc/init.d/dropbear stop >/dev/null 2>&1
+				fi
+				for r in $(uci show firewall 2>/dev/null | grep "name='Allow-Ping'" | cut -d'.' -f2); do
+					if [ "$wan_drop_ping" = "1" ]; then uci set "firewall.${r}.enabled=0"; else uci set "firewall.${r}.enabled=1"; fi
+				done
+				uci commit firewall
+				/etc/init.d/firewall reload >/dev/null 2>&1
+				json_init; json_add_boolean ok 1; json_dump
+			;;
+			sync_time)
+				read -r input; json_load "$input"; json_get_var epoch epoch
+				if [ -n "$epoch" ] && [ "$epoch" -gt 1700000000 ] 2>/dev/null; then
+					date -s "@${epoch}" >/dev/null 2>&1 || true
+				fi
+				json_init; json_add_boolean ok 1; json_dump
+			;;
+			set_ntp)
+				read -r input; json_load "$input"
+				json_get_var enabled enabled; json_get_var server1 server1; json_get_var server2 server2
+				uci set system.ntp.enabled="${enabled:-1}"
+				uci -q delete system.ntp.server
+				[ -n "$server1" ] && uci add_list system.ntp.server="$server1"
+				[ -n "$server2" ] && uci add_list system.ntp.server="$server2"
+				uci commit system
+				/etc/init.d/sysntpd restart >/dev/null 2>&1
+				json_init; json_add_boolean ok 1; json_dump
 			;;
 			ping_test)
 				read -r input; json_load "$input"; json_get_var host host

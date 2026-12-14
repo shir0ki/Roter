@@ -3,7 +3,7 @@
 		"description": "Grant access to MT3600BE ZTE-style Control Center",
 		"read": {
 			"ubus": {
-				"router.hub": [ "status", "get_config", "test_dns", "ping_test", "get_logs", "get_arp", "get_routes", "get_services" ]
+				"router.hub": [ "status", "get_config", "test_dns", "ping_test", "trace_test", "get_logs", "get_arp", "get_routes", "get_services" ]
 			}
 		},
 		"write": {
@@ -13,6 +13,14 @@
 					"set_lan",
 					"set_ipv6",
 					"set_wifi",
+					"set_wifi_timer",
+					"set_nat",
+					"add_static_route",
+					"del_static_route",
+					"set_mac_clone",
+					"set_local_services",
+					"sync_time",
+					"set_ntp",
 					"set_eqos",
 					"add_eqos_dev",
 					"del_eqos_dev",
