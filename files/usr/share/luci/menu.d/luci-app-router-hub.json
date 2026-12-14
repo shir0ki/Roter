@@ -1,0 +1,13 @@
+{
+	"admin/hub": {
+		"title": "快捷控制台",
+		"order": 2,
+		"action": {
+			"type": "view",
+			"path": "router-hub/index"
+		},
+		"depends": {
+			"acl": [ "luci-app-router-hub" ]
+		}
+	}
+}

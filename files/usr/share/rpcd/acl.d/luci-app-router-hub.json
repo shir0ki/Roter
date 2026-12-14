@@ -1,0 +1,15 @@
+{
+	"luci-app-router-hub": {
+		"description": "Grant access to MT3600BE Quick Control Hub",
+		"read": {
+			"ubus": {
+				"router.hub": [ "status", "test_dns" ]
+			}
+		},
+		"write": {
+			"ubus": {
+				"router.hub": [ "set_dnsproxy", "set_fan", "toggle_passwall2", "toggle_portforward", "action" ]
+			}
+		}
+	}
+}

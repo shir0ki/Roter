@@ -1,0 +1,220 @@
+#!/bin/sh
+. /usr/share/libubox/jshn.sh
+
+case "$1" in
+	list)
+		echo '{ "status": {}, "test_dns": {}, "set_dnsproxy": { "enabled": 1, "port": 5453, "upstream": "str" }, "set_fan": { "preset": "str" }, "toggle_passwall2": { "enabled": 1 }, "toggle_portforward": { "enabled": 1 }, "action": { "name": "str" } }'
+	;;
+	call)
+		case "$2" in
+			status)
+				cpu_temp=$(cat /sys/class/thermal/thermal_zone0/temp 2>/dev/null || echo 0)
+				eth_temp=$(cat /sys/class/thermal/thermal_zone1/temp 2>/dev/null || echo 0)
+				pwm=$(cat /sys/class/hwmon/hwmon3/pwm1 2>/dev/null || echo 0)
+				rpm=$(cat /sys/class/hwmon/hwmon3/fan1_input 2>/dev/null || echo 0)
+
+				mem_total=$(awk '/MemTotal:/ {print $2}' /proc/meminfo 2>/dev/null || echo 0)
+				mem_avail=$(awk '/MemAvailable:/ {print $2}' /proc/meminfo 2>/dev/null || echo 0)
+				swap_total=$(awk '/SwapTotal:/ {print $2}' /proc/meminfo 2>/dev/null || echo 0)
+				swap_free=$(awk '/SwapFree:/ {print $2}' /proc/meminfo 2>/dev/null || echo 0)
+				uptime_sec=$(awk '{print int($1)}' /proc/uptime 2>/dev/null || echo 0)
+				load1=$(awk '{print $1}' /proc/loadavg 2>/dev/null || echo "0.00")
+
+				dnsproxy_running=0
+				pgrep -f "/usr/bin/dnsproxy" >/dev/null 2>&1 && dnsproxy_running=1
+				dnsmasq_running=0
+				pgrep -x dnsmasq >/dev/null 2>&1 && dnsmasq_running=1
+				fan_running=0
+				pgrep -f "fancontrol-loop" >/dev/null 2>&1 && fan_running=1
+				pw2_running=0
+				pgrep -f "passwall2" >/dev/null 2>&1 && pw2_running=1
+				xray_exists=0
+				[ -x /usr/bin/xray ] && xray_exists=1
+
+				dnsproxy_enabled=$(uci -q get dnsproxy.global.enabled || echo 0)
+				dnsproxy_port=$(uci -q get dnsproxy.global.listen_port | awk '{print $1}')
+				[ -z "$dnsproxy_port" ] && dnsproxy_port="5453"
+				dnsproxy_upstream=$(uci -q get dnsproxy.servers.upstream | awk '{print $1}')
+				fan_mode=$(uci -q get fancontrol.main.mode || echo "auto")
+				fan_manual=$(uci -q get fancontrol.main.manual_speed || echo "0")
+				pw2_enabled=$(uci -q get passwall2.@global[0].enabled || echo 0)
+
+				pf_enabled=0
+				pf_idx=$(uci show firewall 2>/dev/null | grep "name='GL-16873'" | head -n 1 | cut -d'.' -f2)
+				if [ -n "$pf_idx" ]; then
+					pf_enabled=$(uci -q get "firewall.${pf_idx}.enabled" || echo 1)
+				fi
+
+				json_init
+				json_add_int cpu_temp "$cpu_temp"
+				json_add_int eth_temp "$eth_temp"
+				json_add_int pwm "$pwm"
+				json_add_int rpm "$rpm"
+				json_add_int mem_total "$mem_total"
+				json_add_int mem_avail "$mem_avail"
+				json_add_int swap_total "$swap_total"
+				json_add_int swap_free "$swap_free"
+				json_add_int uptime "$uptime_sec"
+				json_add_string load1 "$load1"
+				json_add_int dnsproxy_running "$dnsproxy_running"
+				json_add_int dnsmasq_running "$dnsmasq_running"
+				json_add_int fan_running "$fan_running"
+				json_add_int pw2_running "$pw2_running"
+				json_add_int xray_exists "$xray_exists"
+				json_add_string dnsproxy_enabled "$dnsproxy_enabled"
+				json_add_string dnsproxy_port "$dnsproxy_port"
+				json_add_string dnsproxy_upstream "$dnsproxy_upstream"
+				json_add_string fan_mode "$fan_mode"
+				json_add_string fan_manual "$fan_manual"
+				json_add_string pw2_enabled "$pw2_enabled"
+				json_add_string pf_enabled "$pf_enabled"
+				json_dump
+			;;
+			test_dns)
+				t1=$(date +%s%3N 2>/dev/null || echo 0)
+				out=$(nslookup baidu.com 127.0.0.1 2>&1)
+				rc=$?
+				t2=$(date +%s%3N 2>/dev/null || echo 0)
+				ms=$((t2 - t1))
+				ips=$(echo "$out" | awk '/^Address/ && !/127\.0\.0\.1/ {print $2}' | tr '\n' ' ' | sed 's/ $//')
+				json_init
+				if [ "$rc" -eq 0 ] && [ -n "$ips" ]; then
+					json_add_boolean ok 1
+					json_add_int ms "$ms"
+					json_add_string ips "$ips"
+				else
+					json_add_boolean ok 0
+					json_add_string error "DNS 解析失败，请检查 DoH 地址或网络"
+				fi
+				json_dump
+			;;
+			set_dnsproxy)
+				read -r input
+				json_load "$input"
+				json_get_var enabled enabled
+				json_get_var port port
+				json_get_var upstream upstream
+
+				if [ "$port" = "53" ]; then
+					json_init
+					json_add_boolean ok 0
+					json_add_string error "禁止使用 53 端口（会与 dnsmasq 冲突导致 DHCP 失效），请使用如 5453"
+					json_dump
+					exit 0
+				fi
+				[ -z "$port" ] && port="5453"
+
+				uci set dnsproxy.global.enabled="${enabled:-1}"
+				uci -q delete dnsproxy.global.listen_port
+				uci add_list dnsproxy.global.listen_port="$port"
+				if [ -n "$upstream" ]; then
+					uci -q delete dnsproxy.servers.upstream
+					uci add_list dnsproxy.servers.upstream="$upstream"
+				fi
+				uci commit dnsproxy
+
+				if [ "${enabled:-1}" = "1" ]; then
+					/etc/init.d/dnsproxy enable >/dev/null 2>&1
+					/etc/init.d/dnsproxy restart >/dev/null 2>&1
+					uci -q delete dhcp.@dnsmasq[0].server
+					uci add_list dhcp.@dnsmasq[0].server="127.0.0.1#${port}"
+					uci add_list dhcp.@dnsmasq[0].server='/ts.net/100.100.100.100'
+					uci set dhcp.@dnsmasq[0].noresolv='1'
+				else
+					/etc/init.d/dnsproxy stop >/dev/null 2>&1
+					uci -q delete dhcp.@dnsmasq[0].server
+					uci add_list dhcp.@dnsmasq[0].server='/ts.net/100.100.100.100'
+					uci set dhcp.@dnsmasq[0].noresolv='0'
+				fi
+				uci commit dhcp
+				/etc/init.d/dnsmasq reload >/dev/null 2>&1
+
+				json_init
+				json_add_boolean ok 1
+				json_dump
+			;;
+			set_fan)
+				read -r input
+				json_load "$input"
+				json_get_var preset preset
+				case "$preset" in
+					auto)
+						uci set fancontrol.main.mode='auto'
+					;;
+					auto_curve)
+						uci set fancontrol.main.mode='auto_curve'
+					;;
+					quiet)
+						uci set fancontrol.main.mode='manual'
+						uci set fancontrol.main.manual_speed='64'
+					;;
+					cool)
+						uci set fancontrol.main.mode='manual'
+						uci set fancontrol.main.manual_speed='204'
+					;;
+					*)
+						uci set fancontrol.main.mode='auto'
+					;;
+				esac
+				uci commit fancontrol
+				/etc/init.d/fancontrol restart >/dev/null 2>&1
+				json_init
+				json_add_boolean ok 1
+				json_dump
+			;;
+			toggle_passwall2)
+				read -r input
+				json_load "$input"
+				json_get_var enabled enabled
+				if [ "$enabled" = "1" ] && [ ! -x /usr/bin/xray ]; then
+					json_init
+					json_add_boolean ok 0
+					json_add_string error "尚未安装 /usr/bin/xray，请先在 PassWall2 -> 组件更新 中下载 Xray 后再开启"
+					json_dump
+					exit 0
+				fi
+				uci set passwall2.@global[0].enabled="${enabled:-0}"
+				uci commit passwall2
+				/etc/init.d/passwall2 restart >/dev/null 2>&1
+				json_init
+				json_add_boolean ok 1
+				json_dump
+			;;
+			toggle_portforward)
+				read -r input
+				json_load "$input"
+				json_get_var enabled enabled
+				pf_idx=$(uci show firewall 2>/dev/null | grep "name='GL-16873'" | head -n 1 | cut -d'.' -f2)
+				if [ -n "$pf_idx" ]; then
+					uci set "firewall.${pf_idx}.enabled=${enabled:-0}"
+					uci commit firewall
+					/etc/init.d/firewall reload >/dev/null 2>&1
+				fi
+				json_init
+				json_add_boolean ok 1
+				json_dump
+			;;
+			action)
+				read -r input
+				json_load "$input"
+				json_get_var name name
+				case "$name" in
+					flush_dns)
+						/etc/init.d/dnsproxy restart >/dev/null 2>&1
+						/etc/init.d/dnsmasq reload >/dev/null 2>&1
+					;;
+					drop_caches)
+						sync
+						echo 3 > /proc/sys/vm/drop_caches 2>/dev/null || true
+					;;
+					reload_firewall)
+						/etc/init.d/firewall reload >/dev/null 2>&1
+					;;
+				esac
+				json_init
+				json_add_boolean ok 1
+				json_dump
+			;;
+		esac
+	;;
+esac
