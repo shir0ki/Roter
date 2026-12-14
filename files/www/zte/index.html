@@ -811,8 +811,13 @@
     });
     const data = await res.json();
     if (data.error || !data.result || data.result[0] !== 0) {
-      if (data.result && data.result[0] === 6) { showLogin(); throw new Error('SESSION_EXPIRED'); }
-      throw new Error((data.error && data.error.message) || 'UBUS_ERROR');
+      if ((data.error && data.error.code === -32002) || (data.result && data.result[0] === 6)) {
+        sid = '';
+        try { sessionStorage.removeItem('zte_ubus_sid'); } catch (e) {}
+        showLogin();
+        throw new Error('SESSION_EXPIRED');
+      }
+      throw new Error((data.error && data.error.message) || 'UBUS_ERROR_' + (data.result ? data.result[0] : 'UNKNOWN'));
     }
     return data.result[1] || {};
   }
