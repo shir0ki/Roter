@@ -648,6 +648,7 @@
   let lastWanBytes = null;
   let lastNavRendered = null;
   let uiHydrated = false;
+  let wifiDirty = false;
 
   const state = {
     nav: 'home',
@@ -908,7 +909,13 @@
         lastWanBytes = { t: now, rx, tx };
       }
       state.status = Object.assign(state.status, st);
-      state.cfg = Object.assign(state.cfg, cg);
+      if (silent && wifiDirty && state.nav === 'wifi') {
+        const keep5 = state.cfg.wifi_5g, keep2 = state.cfg.wifi_2g;
+        state.cfg = Object.assign(state.cfg, cg);
+        state.cfg.wifi_5g = keep5; state.cfg.wifi_2g = keep2;
+      } else {
+        state.cfg = Object.assign(state.cfg, cg);
+      }
       if (cg && (!uiHydrated || !silent)) {
         const u = state.uiOpts;
         u.ledMode = st && st.led_on === 0 ? 'off' : 'on';
@@ -992,6 +999,7 @@
       </button>
     `).join('');
     el.querySelectorAll('.nav-item').forEach(b => b.addEventListener('click', () => {
+      if (b.dataset.nav !== 'wifi') wifiDirty = false;
       state.nav = b.dataset.nav; render();
       if (state.nav === 'system' || state.nav === 'diag') loadDiagTables();
     }));
@@ -1115,8 +1123,29 @@
             <div class="switch-row" style="margin-top:12px;"><span class="zte-label zte-blue-lbl" style="margin:0;">Wi-Fi 频段聚合 (MLO)</span><label class="switch"><input id="wMlo" type="checkbox" ${u.mlo?'checked':''}/><span class="switch-track"></span></label></div>
             <div class="info-tip"><i class="info-i">i</i><span>Wi-Fi 7 MLO聚合技术，可同时建立2.4GHz和5GHz双频连接，部分不支持MLO的旧终端如遇兼容性问题，可关闭此功能。</span></div>
             <div class="switch-row" style="margin-top:14px;"><span class="zte-label zte-blue-lbl" style="margin:0;">2.4GHz Wi-Fi 开关</span><label class="switch"><input id="w2En" type="checkbox" ${w2.enabled?'checked':''}/><span class="switch-track"></span></label></div>
+            ${(!u.dualBandMerge && w2.enabled) ? `
+              <div style="background:#f8fbff;border:1px solid #e1effe;border-radius:10px;padding:14px 16px;margin:10px 0 14px;">
+                <div class="zte-field"><label class="zte-label">2.4GHz Wi-Fi 名称 (SSID)</label><input id="w2Ssid" class="pill-input" value="${esc(w2.ssid)}"/></div>
+                <div class="zte-field"><label class="zte-label">2.4GHz Wi-Fi 密码</label>${pwdInput('w2Key', '', '留空不修改')}</div>
+                <div class="zte-field"><label class="zte-label">2.4GHz 安全模式</label>
+                  <select id="w2Enc" class="pill-select">
+                    <option value="sae-mixed" ${w2.encryption==='sae-mixed'?'selected':''}>WPA2-PSK/WPA3-SAE</option>
+                    <option value="sae" ${w2.encryption==='sae'?'selected':''}>WPA3-SAE</option>
+                    <option value="psk2" ${w2.encryption==='psk2'?'selected':''}>WPA2-PSK</option>
+                    <option value="none" ${w2.encryption==='none'?'selected':''}>不加密（开放）</option>
+                  </select>
+                </div>
+                <div class="switch-row" style="margin-top:8px;"><span class="zte-label" style="margin:0;">隐藏 2.4GHz Wi-Fi</span>
+                  <div class="zte-radio-row" style="margin:0;">
+                    <label class="zte-radio"><input type="radio" name="w2HidR" value="1" ${w2.hidden==='1'?'checked':''}/>开启</label>
+                    <label class="zte-radio"><input type="radio" name="w2HidR" value="0" ${w2.hidden!=='1'?'checked':''}/>关闭</label>
+                  </div>
+                </div>
+              </div>
+            ` : ''}
             <div class="switch-row"><span class="zte-label zte-blue-lbl" style="margin:0;">5GHz Wi-Fi 开关</span><label class="switch"><input id="w5En" type="checkbox" ${w5.enabled?'checked':''}/><span class="switch-track"></span></label></div>
-            <div class="zte-field" style="margin-top:14px;"><label class="zte-label">Wi-Fi 名称 (5GHz)</label><input id="w5Ssid" class="pill-input" value="${esc(w5.ssid)}"/></div>
+            ${w5.enabled ? `
+            <div class="zte-field" style="margin-top:14px;"><label class="zte-label">${u.dualBandMerge ? 'Wi-Fi 名称 (双频合一)' : 'Wi-Fi 名称 (5GHz)'}</label><input id="w5Ssid" class="pill-input" value="${esc(w5.ssid)}"/></div>
             <div class="zte-field"><label class="zte-label">Wi-Fi 密码</label>${pwdInput('w5Key', '', '留空不修改')}</div>
             <div style="font-size:11.5px;color:#9aa5b4;margin:-10px 0 14px;">密码设置规则：至少包含数字、大写字母、小写字母或特殊字符中的两种，长度不少于 8 位</div>
             ${u.wifiMore ? `
@@ -1125,6 +1154,7 @@
                   <option value="sae-mixed" ${w5.encryption==='sae-mixed'?'selected':''}>WPA2-PSK/WPA3-SAE</option>
                   <option value="sae" ${w5.encryption==='sae'?'selected':''}>WPA3-SAE</option>
                   <option value="psk2" ${w5.encryption==='psk2'?'selected':''}>WPA2-PSK</option>
+                  <option value="none" ${w5.encryption==='none'?'selected':''}>不加密（开放）</option>
                 </select>
               </div>
               <div class="info-tip"><i class="info-i">i</i><span>请确保接入设备支持 WPA3-SAE 或 WPA2-PSK/WPA3-SAE 协议，若旧终端遇连接兼容性问题，请切换为 WPA2-PSK。</span></div>
@@ -1143,6 +1173,7 @@
               </div>
             ` : ''}
             <button type="button" class="zte-fold-btn" id="togWifiMore">${u.wifiMore ? '折叠内容 ∧' : '展开更多 ∨'}</button>
+            ` : ''}
             ${okBannerHtml('my_wifi')}
             <div class="submit-wrap"><button id="svWifi" class="pill-btn">提交</button></div>
           </div>` },
@@ -1214,16 +1245,27 @@
           </div>` }
       ]);
       bindAccHeaders(root); bindPwdEyes(root);
-      document.getElementById('togWifiMore').addEventListener('click', () => { u.wifiMore = !u.wifiMore; render(); });
+      document.getElementById('wMerge').addEventListener('change', e => { wifiDirty = true; u.dualBandMerge = e.target.checked; render(); });
+      document.getElementById('w2En').addEventListener('change', e => { wifiDirty = true; w2.enabled = e.target.checked ? 1 : 0; render(); });
+      document.getElementById('w5En').addEventListener('change', e => { wifiDirty = true; w5.enabled = e.target.checked ? 1 : 0; render(); });
+      document.getElementById('togWifiMore')?.addEventListener('click', () => { u.wifiMore = !u.wifiMore; render(); });
       root.querySelectorAll('[data-rf]').forEach(t => t.addEventListener('click', () => { state.rfTab = t.dataset.rf; render(); }));
       document.getElementById('svWifi').addEventListener('click', () => withLoading('正在请求中，请稍等...', async () => {
         u.dualBandMerge = document.getElementById('wMerge').checked; u.mlo = document.getElementById('wMlo').checked;
         if (document.getElementById('wSig')) u.sigStrength = document.getElementById('wSig').value;
-        const hidR = root.querySelector('input[name="w5HidR"]:checked');
-        const r1 = await callHub('set_wifi', { band: '5g', enabled: document.getElementById('w5En').checked?1:0, ssid: document.getElementById('w5Ssid').value, key: document.getElementById('w5Key').value, encryption: document.getElementById('w5Enc')?.value || w5.encryption, hidden: hidR ? Number(hidR.value) : 0, channel: w5.channel, htmode: w5.htmode, txpower: u.sigStrength==='eco'?'50':u.sigStrength==='std'?'75':'100' });
+        const hid5 = root.querySelector('input[name="w5HidR"]:checked');
+        const hid2 = root.querySelector('input[name="w2HidR"]:checked');
+        const s5 = document.getElementById('w5Ssid')?.value ?? w5.ssid;
+        const k5 = document.getElementById('w5Key')?.value ?? '';
+        const e5 = document.getElementById('w5Enc')?.value || w5.encryption;
+        const r1 = await callHub('set_wifi', { band: '5g', enabled: document.getElementById('w5En').checked?1:0, ssid: s5, key: k5, encryption: e5, hidden: hid5 ? Number(hid5.value) : (Number(w5.hidden)||0), channel: w5.channel, htmode: w5.htmode, txpower: u.sigStrength==='eco'?'50':u.sigStrength==='std'?'75':'100' });
         if (!r1) return;
-        const r2 = await callHub('set_wifi', { band: '2g', enabled: document.getElementById('w2En').checked?1:0, ssid: u.dualBandMerge ? document.getElementById('w5Ssid').value : w2.ssid, key: '', encryption: w2.encryption, hidden: Number(w2.hidden)||0, channel: w2.channel, htmode: w2.htmode, txpower: w2.txpower || '100' });
+        const s2 = u.dualBandMerge ? s5 : (document.getElementById('w2Ssid')?.value ?? w2.ssid);
+        const k2 = u.dualBandMerge ? k5 : (document.getElementById('w2Key')?.value ?? '');
+        const e2 = u.dualBandMerge ? e5 : (document.getElementById('w2Enc')?.value || w2.encryption);
+        const r2 = await callHub('set_wifi', { band: '2g', enabled: u.dualBandMerge ? (document.getElementById('w5En').checked?1:0) : (document.getElementById('w2En').checked?1:0), ssid: s2, key: k2, encryption: e2, hidden: hid2 ? Number(hid2.value) : (Number(w2.hidden)||0), channel: w2.channel, htmode: w2.htmode, txpower: w2.txpower || '100' });
         if (!r2) return;
+        wifiDirty = false;
         saveSuccess('my_wifi'); loadAll(false);
       }));
       document.getElementById('svGuest').addEventListener('click', () => { u.guestOn = document.getElementById('gOn').checked; u.guestDur = document.getElementById('gDur').value; u.guestSsid2 = document.getElementById('gS2').value; u.guestSsid5 = document.getElementById('gS5').value; u.guestKey = document.getElementById('gKey').value; toast('当前为预览选项，访客无线请在原生 LuCI 配置'); });
