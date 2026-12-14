@@ -19,6 +19,12 @@ xray-core
 v2ray-geoip
 v2ray-geosite
 
+# Vantage 主题与仪表盘（含中文）
+luci-theme-vantage
+luci-i18n-vantage-theme-zh-cn
+luci-app-vantage
+luci-i18n-vantage-zh-cn
+
 # 常用可选软件包（去掉行首 # 即可在下次构建时打包）
 # luci-app-ttyd
 # luci-i18n-ttyd-zh-cn

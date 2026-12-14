@@ -67,6 +67,10 @@ jobs:
           ./scripts/feeds install -a -f -p passwall_packages
           ./scripts/feeds install -a -f -p passwall2
           ./scripts/feeds install -a
+          # 集成 Vantage 主题与实时仪表盘源码包
+          git clone --depth=1 https://github.com/anothaDev/luci-theme-vantage.git /tmp/vantage-src
+          cp -a /tmp/vantage-src/luci-theme-vantage /tmp/vantage-src/luci-app-vantage package/
+          rm -rf /tmp/vantage-src
 
       - name: Configure defconfig and packages
         working-directory: openwrt
