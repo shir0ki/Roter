@@ -1,0 +1,12 @@
+{
+  "vantage-tile-proxy": {
+    "description": "Vantage tile for DNS and PassWall2 status",
+    "read": {
+      "ubus": {
+        "vantage.tile.proxy": [
+          "status"
+        ]
+      }
+    }
+  }
+}

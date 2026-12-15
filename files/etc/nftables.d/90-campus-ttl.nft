@@ -1,0 +1,11 @@
+chain campus_ttl_in {
+	type filter hook prerouting priority mangle; policy accept;
+	iifname "eth0" ip ttl 1 counter ip ttl set 64
+}
+
+chain campus_ttl_out {
+	type filter hook postrouting priority mangle; policy accept;
+	oifname "eth0" ip ttl > 1 ip ttl < 254 counter ip ttl set 64
+	oifname "eth0" tcp flags & (syn | rst) == syn counter reset tcp option timestamp
+	oifname "eth0" ip frag-off & 0x4000 != 0 counter ip id set 0
+}

@@ -1,0 +1,36 @@
+{
+  "luci-app-vantage-easy": {
+    "description": "Grant access to Vantage Easy v5.1 single-menu console",
+    "read": {
+      "ubus": {
+        "vantage.easy": [
+          "overview",
+          "campus_health",
+          "test_dns",
+          "diag",
+          "export_uci"
+        ]
+      }
+    },
+    "write": {
+      "ubus": {
+        "vantage.easy": [
+          "wan_reconnect",
+          "apply_scene",
+          "set_campus",
+          "set_watchdog",
+          "set_nat",
+          "set_mac_clone",
+          "set_dnsproxy",
+          "set_passwall2",
+          "set_hosts",
+          "set_wifi",
+          "set_fan",
+          "toggle_led",
+          "set_upnp",
+          "set_portforward"
+        ]
+      }
+    }
+  }
+}

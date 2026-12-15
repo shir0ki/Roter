@@ -1,0 +1,76 @@
+#!/bin/sh
+# Vantage Tile Provider v1: vantage.tile.campus (Campus + Fan + LED)
+. /usr/share/libubox/jshn.sh
+
+case "$1" in
+	list)
+		echo '{ "status": {} }'
+		;;
+	call)
+		case "$2" in
+			status)
+				ua3f_txt="未运行"
+				pidof ua3f >/dev/null 2>&1 && ua3f_txt="运行中"
+				l3_txt="关"
+				if [ -f /etc/nftables.d/90-campus-ttl.nft ] && grep -qE '^[[:space:]]*[^#].*(ip ttl set 64|timestamp|ip id set)' /etc/nftables.d/90-campus-ttl.nft 2>/dev/null; then
+					l3_txt="开"
+				fi
+				hnat_txt="关"
+				if [ -r /sys/kernel/debug/hnat/hook_toggle ]; then
+					hraw="$(cat /sys/kernel/debug/hnat/hook_toggle 2>/dev/null | tr -d '\r\n ')"
+					[ "$hraw" = "enabled" ] && hnat_txt="开"
+				fi
+
+				temp_txt="--"
+				for tz in /sys/class/thermal/thermal_zone1/temp /sys/class/thermal/thermal_zone0/temp; do
+					if [ -r "$tz" ]; then
+						rt="$(cat "$tz" 2>/dev/null || echo 0)"
+						if [ "$rt" -gt 1000 ] 2>/dev/null; then
+							temp_txt="$((rt / 1000))°C"
+							break
+						fi
+					fi
+				done
+
+				rpm_txt=""
+				for fp in /sys/class/hwmon/hwmon3/fan1_input /sys/class/hwmon/hwmon*/fan1_input; do
+					if [ -r "$fp" ]; then
+						rv="$(cat "$fp" 2>/dev/null | tr -d '\r\n ')"
+						[ -n "$rv" ] && rpm_txt=" · ${rv} RPM"
+						break
+					fi
+				done
+
+				led_txt="开"
+				if [ -r /sys/class/leds/blue:status/brightness ]; then
+					lv="$(cat /sys/class/leds/blue:status/brightness 2>/dev/null | tr -d '\r\n ')"
+					[ "$lv" = "0" ] && led_txt="关"
+				fi
+
+				tile_state="ok"
+				[ "$ua3f_txt" = "运行中" ] && [ "$hnat_txt" = "开" ] && tile_state="warn"
+
+				json_init
+				json_add_int "v" 1
+				json_add_string "title" "校园网与硬件"
+				json_add_string "icon" "shield"
+				json_add_string "state" "$tile_state"
+				json_add_string "note" "LED ${led_txt}"
+				json_add_int "every" 15
+				json_add_string "page" "admin/vantage-easy#campus"
+
+				json_add_array "items"
+				json_add_object ""
+				json_add_string "label" "防检测"
+				json_add_string "text" "UA3F ${ua3f_txt} · 内核L3 ${l3_txt} · HNAT ${hnat_txt}"
+				json_close_object
+				json_add_object ""
+				json_add_string "label" "温度 / 风扇"
+				json_add_string "text" "${temp_txt}${rpm_txt}"
+				json_close_object
+				json_close_array
+				json_dump
+				;;
+		esac
+		;;
+esac

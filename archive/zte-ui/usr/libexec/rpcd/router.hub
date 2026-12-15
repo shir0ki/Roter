@@ -61,7 +61,8 @@ case "$1" in
 				fan_running=0; pgrep -f "fancontrol-loop" >/dev/null 2>&1 && fan_running=1
 				pw2_running=0; pgrep -f "passwall2" >/dev/null 2>&1 && pw2_running=1
 				xray_exists=0; [ -x /usr/bin/xray ] && xray_exists=1
-				hnat_on=0; [ "$(cat /sys/kernel/debug/hnat/hook_toggle 2>/dev/null)" = "1" ] && hnat_on=1
+				hnat_val=$(cat /sys/kernel/debug/hnat/hook_toggle 2>/dev/null || echo 0)
+				hnat_on=0; [ "$hnat_val" = "1" ] || [ "$hnat_val" = "enabled" ] && hnat_on=1
 
 				dnsproxy_enabled=$(uci -q get dnsproxy.global.enabled || echo 0)
 				dnsproxy_port=$(uci -q get dnsproxy.global.listen_port | awk '{print $1}')

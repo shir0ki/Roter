@@ -1,0 +1,64 @@
+#!/bin/sh
+# Vantage Tile Provider v1: vantage.tile.proxy (DNS + PassWall2)
+. /usr/share/libubox/jshn.sh
+
+case "$1" in
+	list)
+		echo '{ "status": {} }'
+		;;
+	call)
+		case "$2" in
+			status)
+				pw_en="$(uci -q get passwall2.@global[0].enabled || echo 0)"
+				node_id="$(uci -q get passwall2.@global[0].node || echo nil)"
+				node_rem="未选节点"
+				if [ -n "$node_id" ] && [ "$node_id" != "nil" ]; then
+					node_rem="$(uci -q get "passwall2.${node_id}.remarks" || uci -q get "passwall2.${node_id}.address" || echo "$node_id")"
+				fi
+
+				dp_en="$(uci -q get dnsproxy.global.enabled || echo 0)"
+				dp_run=0
+				pidof dnsproxy >/dev/null 2>&1 && dp_run=1
+				aaaa="$(uci -q get dhcp.@dnsmasq[0].filter_aaaa || echo 0)"
+
+				if [ "$pw_en" = "1" ]; then
+					tile_state="ok"
+					tile_note="PassWall2 接管"
+					proxy_txt="$node_rem"
+					dns_txt="PassWall2 内置分流"
+				elif [ "$dp_en" = "1" ] || [ "$dp_run" = "1" ]; then
+					tile_state="ok"
+					tile_note="Dnsproxy DoH 运行中"
+					proxy_txt="已暂停（省内存）"
+					dns_txt="dnsproxy (#5453)"
+				else
+					tile_state="idle"
+					tile_note="默认直连"
+					proxy_txt="已暂停"
+					dns_txt="系统默认 DNS"
+				fi
+
+				json_init
+				json_add_int "v" 1
+				json_add_string "title" "DNS 与代理"
+				json_add_string "icon" "globe"
+				json_add_string "state" "$tile_state"
+				json_add_string "note" "$tile_note"
+				json_add_int "every" 10
+				json_add_string "page" "admin/vantage-easy#dns"
+
+				json_add_array "items"
+				json_add_object ""
+				json_add_string "label" "PassWall2"
+				json_add_string "text" "$proxy_txt"
+				json_close_object
+				json_add_object ""
+				json_add_string "label" "DNS 引擎"
+				json_add_string "text" "${dns_txt} · AAAA:${aaaa}"
+				json_close_object
+				json_close_array
+				json_dump
+				;;
+		esac
+		;;
+esac

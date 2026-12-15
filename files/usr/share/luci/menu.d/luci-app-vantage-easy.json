@@ -1,0 +1,15 @@
+{
+  "admin/vantage-easy": {
+    "title": "\u8def\u7531\u63a7\u5236\u53f0",
+    "order": 15,
+    "action": {
+      "type": "view",
+      "path": "vantage-easy/index"
+    },
+    "depends": {
+      "acl": [
+        "luci-app-vantage-easy"
+      ]
+    }
+  }
+}

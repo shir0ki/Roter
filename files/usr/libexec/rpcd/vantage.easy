@@ -1,0 +1,1017 @@
+#!/bin/sh
+# rpcd backend for luci-app-vantage-easy v5.1 (GL-MT3600BE · OpenWrt 25.12)
+. /usr/share/libubox/jshn.sh
+
+NFT_L3_FILE="/etc/nftables.d/90-campus-ttl.nft"
+NFT_L3_DIS="/etc/nftables.d/90-campus-ttl.nft.disabled"
+WD_LOG="/tmp/campus-watchdog.log"
+CRON_FILE="/etc/crontabs/root"
+
+sanitize_host() { printf '%s' "$1" | tr -cd 'a-zA-Z0-9._:-' | head -c 128; }
+sanitize_port() { printf '%s' "$1" | tr -cd '0-9-' | head -c 11; }
+sanitize_mac() { printf '%s' "$1" | tr -cd 'a-fA-F0-9:' | head -c 17; }
+sanitize_hostname() { printf '%s' "$1" | tr -cd 'a-zA-Z0-9._*-' | head -c 64; }
+
+get_ua3f_sec() {
+	if uci -q get ua3f.main >/dev/null 2>&1; then echo "main"
+	elif uci -q get ua3f.enabled >/dev/null 2>&1; then echo "enabled"
+	else echo "main"; fi
+}
+
+find_wifi_pair() {
+	W24_DEV="MT7993_1_1"
+	W5_DEV="MT7993_1_2"
+	W24_IF="default_MT7993_1_1"
+	uci -q get "wireless.${W24_IF}" >/dev/null 2>&1 || W24_IF="@wifi-iface[0]"
+	W5_IF="default_MT7993_1_2"
+	uci -q get "wireless.${W5_IF}" >/dev/null 2>&1 || W5_IF="@wifi-iface[1]"
+	uci -q get "wireless.${W5_DEV}" >/dev/null 2>&1 || W5_DEV="$(uci -q get "wireless.${W5_IF}.device" || echo 'MT7993_1_2')"
+}
+
+read_nft_l3_state() {
+	nft_ttl=0
+	nft_tcpts=0
+	nft_ipid=0
+	ttl_in_pkts="--"
+	ttl_out_pkts="--"
+	tcpts_pkts="--"
+	ipid_pkts="--"
+
+	if [ -f "$NFT_L3_FILE" ]; then
+		grep -qE '^[[:space:]]*[^#].*ip ttl set 64' "$NFT_L3_FILE" 2>/dev/null && nft_ttl=1
+		grep -qE '^[[:space:]]*[^#].*tcp.*timestamp' "$NFT_L3_FILE" 2>/dev/null && nft_tcpts=1
+		grep -qE '^[[:space:]]*[^#].*ip id set' "$NFT_L3_FILE" 2>/dev/null && nft_ipid=1
+	fi
+
+	if command -v nft >/dev/null 2>&1; then
+		rs="$(nft list ruleset 2>/dev/null)"
+		in_line="$(printf '%s\n' "$rs" | grep -E '(ttl == 1|ip ttl 1).*ip ttl set 64' | head -n 1)"
+		out_line="$(printf '%s\n' "$rs" | grep -E 'ip ttl set 64' | grep -v -E 'ttl == 1|ip ttl 1' | head -n 1)"
+		ts_line="$(printf '%s\n' "$rs" | grep -E 'timestamp' | grep -E 'packets [0-9]+' | head -n 1)"
+		id_line="$(printf '%s\n' "$rs" | grep -E 'ip id set' | grep -E 'packets [0-9]+' | head -n 1)"
+
+		[ -n "$in_line" ] && ttl_in_pkts="$(printf '%s' "$in_line" | sed -n 's/.*packets \([0-9][0-9]*\).*/\1/p')"
+		[ -n "$out_line" ] && ttl_out_pkts="$(printf '%s' "$out_line" | sed -n 's/.*packets \([0-9][0-9]*\).*/\1/p')"
+		[ -n "$ts_line" ] && tcpts_pkts="$(printf '%s' "$ts_line" | sed -n 's/.*packets \([0-9][0-9]*\).*/\1/p')"
+		[ -n "$id_line" ] && ipid_pkts="$(printf '%s' "$id_line" | sed -n 's/.*packets \([0-9][0-9]*\).*/\1/p')"
+
+		[ -z "$ttl_in_pkts" ] && ttl_in_pkts="0"
+		[ -z "$ttl_out_pkts" ] && ttl_out_pkts="0"
+		[ -z "$tcpts_pkts" ] && tcpts_pkts="0"
+		[ -z "$ipid_pkts" ] && ipid_pkts="0"
+	fi
+}
+
+write_nft_l3_rules() {
+	want_ttl="$1"
+	want_ts="$2"
+	want_id="$3"
+
+	# Restore disabled file if any rule is requested ON
+	if [ "$want_ttl" = "1" ] || [ "$want_ts" = "1" ] || [ "$want_id" = "1" ]; then
+		if [ ! -f "$NFT_L3_FILE" ] && [ -f "$NFT_L3_DIS" ]; then
+			mv "$NFT_L3_DIS" "$NFT_L3_FILE"
+		fi
+		# If file does not exist at all, create clean fw4-compatible template for eth0
+		if [ ! -f "$NFT_L3_FILE" ]; then
+			cat > "$NFT_L3_FILE" << 'NFTEOF'
+chain campus_l3_in {
+	type filter hook prerouting priority mangle; policy accept;
+	iifname "eth0" ip ttl 1 counter ip ttl set 64
+}
+
+chain campus_l3_out {
+	type filter hook postrouting priority mangle; policy accept;
+	oifname "eth0" counter ip ttl set 64
+	oifname "eth0" tcp flags syn / syn,rst counter reset tcp option timestamp
+	oifname "eth0" ip frag-off & 0x4000 != 0 counter ip id set 0
+}
+NFTEOF
+		fi
+	fi
+
+	[ ! -f "$NFT_L3_FILE" ] && return 0
+
+	cp -f "$NFT_L3_FILE" "${NFT_L3_FILE}.bak" 2>/dev/null || true
+
+	# Toggle existing rule lines in-place via #ve-off# prefix to preserve exact user syntax
+	awk -v wt="$want_ttl" -v wts="$want_ts" -v wid="$want_id" '
+	function toggle_line(line, want) {
+		if (want == "1") {
+			sub(/^[[:space:]]*#ve-off#[[:space:]]*/, "\t", line)
+			sub(/^[[:space:]]*#[[:space:]]*/, "\t", line)
+			return line
+		} else {
+			if (line ~ /^[[:space:]]*#/) return line
+			sub(/^[[:space:]]*/, "\t#ve-off# ", line)
+			return line
+		}
+	}
+	{
+		if ($0 ~ /ip ttl set 64/) {
+			print toggle_line($0, wt)
+			has_ttl = 1
+		} else if ($0 ~ /tcp/ && $0 ~ /timestamp/) {
+			print toggle_line($0, wts)
+			has_ts = 1
+		} else if ($0 ~ /ip id set/) {
+			print toggle_line($0, wid)
+			has_id = 1
+		} else {
+			print $0
+		}
+	}' "${NFT_L3_FILE}.bak" > "${NFT_L3_FILE}.tmp" && mv "${NFT_L3_FILE}.tmp" "$NFT_L3_FILE"
+
+	# If user requested tcpts or ipid ON, but the existing file did not contain that rule yet,
+	# safely inject it before the last closing brace "}" of the file.
+	if [ "$want_ts" = "1" ] && ! grep -qE 'tcp.*timestamp' "$NFT_L3_FILE" 2>/dev/null; then
+		awk '
+			{ lines[NR] = $0; if ($0 ~ /^[[:space:]]*\}[[:space:]]*$/) last_b = NR }
+			END {
+				for (i = 1; i <= NR; i++) {
+					if (i == last_b) print "\toifname \"eth0\" tcp flags syn / syn,rst counter reset tcp option timestamp"
+					print lines[i]
+				}
+			}
+		' "$NFT_L3_FILE" > "${NFT_L3_FILE}.tmp" && mv "${NFT_L3_FILE}.tmp" "$NFT_L3_FILE"
+	fi
+	if [ "$want_id" = "1" ] && ! grep -qE 'ip id set' "$NFT_L3_FILE" 2>/dev/null; then
+		awk '
+			{ lines[NR] = $0; if ($0 ~ /^[[:space:]]*\}[[:space:]]*$/) last_b = NR }
+			END {
+				for (i = 1; i <= NR; i++) {
+					if (i == last_b) print "\toifname \"eth0\" ip frag-off & 0x4000 != 0 counter ip id set 0"
+					print lines[i]
+				}
+			}
+		' "$NFT_L3_FILE" > "${NFT_L3_FILE}.tmp" && mv "${NFT_L3_FILE}.tmp" "$NFT_L3_FILE"
+	fi
+
+	# Validate with fw4 check before reloading so we never break the firewall
+	if command -v fw4 >/dev/null 2>&1; then
+		if ! fw4 check >/dev/null 2>&1; then
+			cp -f "${NFT_L3_FILE}.bak" "$NFT_L3_FILE" 2>/dev/null || true
+			rm -f "${NFT_L3_FILE}.bak" 2>/dev/null || true
+			return 1
+		fi
+	fi
+	rm -f "${NFT_L3_FILE}.bak" 2>/dev/null || true
+	return 0
+}
+
+read_watchdog_state() {
+	wd_mode="missing"
+	wd_enabled=0
+	wd_running=0
+	wd_reconn_cnt=0
+	wd_last_event="暂无黑洞记录"
+
+	if [ -x /etc/init.d/campus-watchdog ]; then
+		wd_mode="service"
+		/etc/init.d/campus-watchdog enabled 2>/dev/null && wd_enabled=1
+		if /etc/init.d/campus-watchdog running 2>/dev/null || pgrep -f 'campus-watchdog' >/dev/null 2>&1; then
+			wd_running=1
+			wd_enabled=1
+		fi
+	elif [ -f "$CRON_FILE" ] && grep -q 'campus-watchdog' "$CRON_FILE" 2>/dev/null; then
+		wd_mode="cron"
+		if grep -qE '^[[:space:]]*[^#].*campus-watchdog' "$CRON_FILE" 2>/dev/null; then
+			wd_enabled=1
+			wd_running=1
+		fi
+	elif pgrep -f 'campus-watchdog' >/dev/null 2>&1; then
+		wd_mode="process"
+		wd_enabled=1
+		wd_running=1
+	fi
+
+	if [ -r "$WD_LOG" ]; then
+		cnt="$(grep -ciE 'ifup|reconnect|重连|黑洞|blackhole|换.*IP' "$WD_LOG" 2>/dev/null || echo 0)"
+		wd_reconn_cnt="${cnt:-0}"
+		last_ev="$(grep -iE 'ifup|reconnect|重连|黑洞|blackhole|换.*IP' "$WD_LOG" 2>/dev/null | tail -n 1)"
+		[ -z "$last_ev" ] && last_ev="$(grep -v '^[[:space:]]*$' "$WD_LOG" 2>/dev/null | tail -n 1)"
+		[ -n "$last_ev" ] && wd_last_event="$last_ev"
+	fi
+}
+
+read_ua3f_bypass443() {
+	raw="$(uci -q get ua3f.main.header_rewrite || echo '')"
+	if [ -z "$raw" ]; then echo "0"; return; fi
+	if command -v ucode >/dev/null 2>&1; then
+		RAW_JSON="$raw" ucode -e '
+			let s = getenv("RAW_JSON");
+			try {
+				let d = json(s);
+				let rules = type(d) == "array" ? d : (type(d?.rules) == "array" ? d.rules : []);
+				let found = "0";
+				for (let r in rules) {
+					let txt = sprintf("%J", r);
+					if (index(txt, "443") >= 0 && (index(txt, "DEST-PORT") >= 0 || index(txt, "DIRECT") >= 0)) {
+						found = (r.enabled === true || r.enabled === 1 || r.enabled === "true") ? "1" : "0";
+						break;
+					}
+				}
+				print(found);
+			} catch (e) { print("0"); }
+		' 2>/dev/null
+	else
+		printf '%s' "$raw" | grep -q '"443".*"enabled":true' && echo "1" || echo "0"
+	fi
+}
+
+write_ua3f_bypass443() {
+	want="$1"
+	raw="$(uci -q get ua3f.main.header_rewrite || echo '')"
+	[ -z "$raw" ] && return 0
+	if command -v ucode >/dev/null 2>&1; then
+		updated="$(RAW_JSON="$raw" WANT="$want" ucode -e '
+			let s = getenv("RAW_JSON");
+			let want = getenv("WANT") == "1";
+			try {
+				let d = json(s);
+				let rules = type(d) == "array" ? d : (type(d?.rules) == "array" ? d.rules : null);
+				if (rules) {
+					let hit = false;
+					for (let r in rules) {
+						let txt = sprintf("%J", r);
+						if (index(txt, "443") >= 0 && (index(txt, "DEST-PORT") >= 0 || index(txt, "DIRECT") >= 0)) {
+							r.enabled = want;
+							hit = true;
+						}
+					}
+					if (hit) print(sprintf("%J", d));
+				}
+			} catch (e) {}
+		' 2>/dev/null)"
+		[ -n "$updated" ] && uci set "ua3f.main.header_rewrite=${updated}"
+	fi
+}
+
+read_wan_runtime() {
+	wan_ip="--"
+	wan_gw="10.155.16.1"
+	wan_up=0
+	wan_uptime=0
+	if command -v ubus >/dev/null 2>&1; then
+		wjson="$(ubus call network.interface.wan status 2>/dev/null || echo '{}')"
+		if command -v ucode >/dev/null 2>&1; then
+			eval "$(WJSON="$wjson" ucode -e '
+				try {
+					let d = json(getenv("WJSON"));
+					let ip = d?.["ipv4-address"]?.[0]?.address || "--";
+					let up = d?.up ? 1 : 0;
+					let ut = d?.uptime || 0;
+					let gw = "10.155.16.1";
+					if (type(d?.route) == "array") {
+						for (let r in d.route) {
+							if (r.target == "0.0.0.0" && r.nexthop) { gw = r.nexthop; break; }
+						}
+					}
+					printf("wan_ip=%s\nwan_gw=%s\nwan_up=%d\nwan_uptime=%d\n", ip, gw, up, ut);
+				} catch (e) {}
+			' 2>/dev/null)"
+		fi
+	fi
+}
+
+read_overview() {
+	read_wan_runtime
+	read_nft_l3_state
+	read_watchdog_state
+
+	dhcp_clients=0
+	[ -r /tmp/dhcp.leases ] && dhcp_clients="$(awk 'NF>=3{c++} END{print c+0}' /tmp/dhcp.leases 2>/dev/null || echo 0)"
+
+	# 1. Campus: UA3F (HTTP L7 + 443 bypass) + Native nftables L3 + Watchdog + MTK HNAT/FullCone + WAN Disguise
+	ua_sec="$(get_ua3f_sec)"
+	ua_en="$(uci -q get "ua3f.${ua_sec}.enabled" || uci -q get ua3f.enabled.enabled || echo 0)"
+	ua_mode="$(uci -q get "ua3f.${ua_sec}.server_mode" || uci -q get ua3f.main.server_mode || echo TPROXY)"
+	ua_str="$(uci -q get "ua3f.${ua_sec}.ua" || uci -q get ua3f.main.ua || echo 'FFF')"
+	ua_443="$(read_ua3f_bypass443)"
+	ua_run=0
+	pidof ua3f >/dev/null 2>&1 && ua_run=1
+
+	hnat_hook="unavailable"
+	[ -r /sys/kernel/debug/hnat/hook_toggle ] && hnat_hook="$(cat /sys/kernel/debug/hnat/hook_toggle 2>/dev/null | tr -d '\r\n ')"
+	mtkhnat_en="$(uci -q get mtkhnat.global.enable || echo 0)"
+	flow_sw="$(uci -q get firewall.@defaults[0].flow_offloading || echo 0)"
+	flow_hw="$(uci -q get firewall.@defaults[0].flow_offloading_hw || echo 0)"
+	fullcone="$(uci -q get firewall.@defaults[0].fullcone || echo 0)"
+	wan_mac="$(uci -q get network.@device[1].macaddr || echo '')"
+	wan_host="$(uci -q get network.wan.hostname || echo '*')"
+	wan_sendcid="$(uci -q get network.wan.sendclientid || echo '1')"
+
+	# 2. DNS & PassWall2
+	dp_en="$(uci -q get dnsproxy.global.enabled || echo 0)"
+	dp_up="$(uci -q get dnsproxy.servers.upstream || echo 'https://1.1.1.1/dns-query')"
+	dp_boot="$(uci -q get dnsproxy.servers.bootstrap || echo '223.5.5.5:53')"
+	dp_run=0
+	pidof dnsproxy >/dev/null 2>&1 && dp_run=1
+	dm_noresolv="$(uci -q get dhcp.@dnsmasq[0].noresolv || echo 0)"
+	dm_servers="$(uci -q get dhcp.@dnsmasq[0].server || echo '')"
+	dm_aaaa="$(uci -q get dhcp.@dnsmasq[0].filter_aaaa || echo 0)"
+
+	pw_en="$(uci -q get passwall2.@global[0].enabled || echo 0)"
+	pw_node="$(uci -q get passwall2.@global[0].node || echo nil)"
+
+	# 3. Wi-Fi & Hardware
+	find_wifi_pair
+	w24_dis="$(uci -q get "wireless.${W24_IF}.disabled" || echo 0)"
+	w24_ssid="$(uci -q get "wireless.${W24_IF}.ssid" || echo '')"
+	w24_key="$(uci -q get "wireless.${W24_IF}.key" || echo '')"
+	w5_dis="$(uci -q get "wireless.${W5_IF}.disabled" || echo 0)"
+	w5_ssid="$(uci -q get "wireless.${W5_IF}.ssid" || echo '')"
+	w5_key="$(uci -q get "wireless.${W5_IF}.key" || echo '')"
+	w5_ch="$(uci -q get "wireless.${W5_DEV}.channel" || echo 'auto')"
+
+	temp_c=0
+	for tz in /sys/class/thermal/thermal_zone1/temp /sys/class/thermal/thermal_zone0/temp; do
+		if [ -r "$tz" ]; then
+			rt="$(cat "$tz" 2>/dev/null || echo 0)"
+			if [ "$rt" -gt 1000 ] 2>/dev/null; then temp_c="$((rt / 1000))"; break; fi
+		fi
+	done
+
+	fan_rpm="0"
+	for fp in /sys/class/hwmon/hwmon3/fan1_input /sys/class/hwmon/hwmon*/fan1_input; do
+		if [ -r "$fp" ]; then fan_rpm="$(cat "$fp" 2>/dev/null | tr -d '\r\n ')"; break; fi
+	done
+	fan_pwm="0"
+	for pp in /sys/class/hwmon/hwmon3/pwm1 /sys/class/hwmon/hwmon*/pwm1; do
+		if [ -r "$pp" ]; then fan_pwm="$(cat "$pp" 2>/dev/null | tr -d '\r\n ')"; break; fi
+	done
+
+	fc_mode="$(uci -q get fancontrol.main.mode || echo auto)"
+	fc_low="$(uci -q get fancontrol.main.auto_temp_low || echo 55)"
+	fc_manual="$(uci -q get fancontrol.main.manual_speed || echo 128)"
+	fc_night="$(uci -q get fancontrol.main.night_enabled || echo 0)"
+	if [ "$fc_mode" = "manual" ] && [ "$fc_manual" -ge 245 ] 2>/dev/null; then fc_preset="full"
+	elif [ "$fc_mode" = "manual" ]; then fc_preset="manual"
+	elif [ "$fc_low" -ge 60 ] 2>/dev/null; then fc_preset="silent"
+	else fc_preset="auto"; fi
+
+	led_on=1
+	if [ -r /sys/class/leds/blue:status/brightness ]; then
+		lv="$(cat /sys/class/leds/blue:status/brightness 2>/dev/null | tr -d '\r\n ')"
+		[ "$lv" = "0" ] && led_on=0
+	fi
+
+	upnp_en="$(uci -q get upnpd.config.enabled || echo 0)"
+	upnp_leases=""
+	[ -f /var/run/miniupnpd.leases ] && upnp_leases="$(head -n 40 /var/run/miniupnpd.leases)"
+
+	json_init
+
+	json_add_object "summary"
+		json_add_string "wan_ip" "$wan_ip"
+		json_add_string "wan_gw" "$wan_gw"
+		json_add_int "wan_up" "$wan_up"
+		json_add_int "wan_uptime" "$wan_uptime"
+		json_add_int "dhcp_clients" "$dhcp_clients"
+	json_close_object
+
+	json_add_object "campus"
+		json_add_string "ua3f_enabled" "$ua_en"
+		json_add_int "ua3f_running" "$ua_run"
+		json_add_string "ua3f_mode" "$ua_mode"
+		json_add_string "ua3f_ua" "$ua_str"
+		json_add_string "ua3f_bypass443" "$ua_443"
+		json_add_int "nft_ttl" "$nft_ttl"
+		json_add_int "nft_tcpts" "$nft_tcpts"
+		json_add_int "nft_ipid" "$nft_ipid"
+		json_add_string "ttl_in_pkts" "$ttl_in_pkts"
+		json_add_string "ttl_out_pkts" "$ttl_out_pkts"
+		json_add_string "tcpts_pkts" "$tcpts_pkts"
+		json_add_string "ipid_pkts" "$ipid_pkts"
+		json_add_string "wd_mode" "$wd_mode"
+		json_add_int "wd_enabled" "$wd_enabled"
+		json_add_int "wd_running" "$wd_running"
+		json_add_int "wd_reconn_cnt" "$wd_reconn_cnt"
+		json_add_string "wd_last_event" "$wd_last_event"
+		json_add_string "hnat_hook" "$hnat_hook"
+		json_add_string "mtkhnat_enable" "$mtkhnat_en"
+		json_add_string "flow_sw" "$flow_sw"
+		json_add_string "flow_hw" "$flow_hw"
+		json_add_string "fullcone" "$fullcone"
+		json_add_string "wan_mac" "$wan_mac"
+		json_add_string "wan_hostname" "$wan_host"
+		json_add_string "wan_sendcid" "$wan_sendcid"
+	json_close_object
+
+	json_add_object "dns"
+		json_add_string "dp_enabled" "$dp_en"
+		json_add_int "dp_running" "$dp_run"
+		json_add_string "dp_upstream" "$dp_up"
+		json_add_string "dp_bootstrap" "$dp_boot"
+		json_add_string "noresolv" "$dm_noresolv"
+		json_add_string "dnsmasq_servers" "$dm_servers"
+		json_add_string "filter_aaaa" "$dm_aaaa"
+		json_add_string "pw_enabled" "$pw_en"
+		json_add_string "pw_node" "$pw_node"
+
+		json_add_array "pw_nodes"
+		if [ -f /etc/config/passwall2 ]; then
+			for nid in $(uci -q show passwall2 | sed -n 's/^passwall2\.\([^.=]*\)=nodes$/\1/p'); do
+				nrem="$(uci -q get "passwall2.${nid}.remarks" || uci -q get "passwall2.${nid}.address" || echo "$nid")"
+				json_add_object ""
+				json_add_string "id" "$nid"
+				json_add_string "remarks" "$nrem"
+				json_close_object
+			done
+		fi
+		json_close_array
+
+		json_add_array "hosts"
+		hidx=0
+		while uci -q get "dhcp.@domain[$hidx]" >/dev/null 2>&1; do
+			hn="$(uci -q get "dhcp.@domain[$hidx].name" || echo '')"
+			hip="$(uci -q get "dhcp.@domain[$hidx].ip" || echo '')"
+			if [ -n "$hn" ] && [ -n "$hip" ]; then
+				json_add_object ""
+				json_add_int "idx" "$hidx"
+				json_add_string "name" "$hn"
+				json_add_string "ip" "$hip"
+				json_close_object
+			fi
+			hidx=$((hidx + 1))
+		done
+		json_close_array
+	json_close_object
+
+	json_add_object "daily"
+		json_add_string "w24_disabled" "$w24_dis"
+		json_add_string "w24_ssid" "$w24_ssid"
+		json_add_string "w24_key" "$w24_key"
+		json_add_string "w5_disabled" "$w5_dis"
+		json_add_string "w5_ssid" "$w5_ssid"
+		json_add_string "w5_key" "$w5_key"
+		json_add_string "w5_channel" "$w5_ch"
+		json_add_int "temp_c" "$temp_c"
+		json_add_string "fan_rpm" "$fan_rpm"
+		json_add_string "fan_pwm" "$fan_pwm"
+		json_add_string "fan_preset" "$fc_preset"
+		json_add_string "fan_manual_speed" "$fc_manual"
+		json_add_string "fan_night" "$fc_night"
+		json_add_int "led_on" "$led_on"
+		json_add_string "upnp_enabled" "$upnp_en"
+		json_add_string "upnp_leases" "$upnp_leases"
+
+		json_add_array "portforwards"
+		ridx=0
+		while uci -q get "firewall.@redirect[$ridx]" >/dev/null 2>&1; do
+			rn="$(uci -q get "firewall.@redirect[$ridx].name" || echo "Rule-$ridx")"
+			rproto="$(uci -q get "firewall.@redirect[$ridx].proto" || echo 'tcp udp')"
+			rdport="$(uci -q get "firewall.@redirect[$ridx].src_dport" || echo '')"
+			rdip="$(uci -q get "firewall.@redirect[$ridx].dest_ip" || echo '')"
+			rport="$(uci -q get "firewall.@redirect[$ridx].dest_port" || echo "$rdport")"
+			ren="$(uci -q get "firewall.@redirect[$ridx].enabled" || echo '1')"
+			json_add_object ""
+			json_add_int "idx" "$ridx"
+			json_add_string "name" "$rn"
+			json_add_string "proto" "$rproto"
+			json_add_string "src_dport" "$rdport"
+			json_add_string "dest_ip" "$rdip"
+			json_add_string "dest_port" "$rport"
+			json_add_string "enabled" "$ren"
+			json_close_object
+			ridx=$((ridx + 1))
+		done
+		json_close_array
+	json_close_object
+
+	json_dump
+}
+
+case "$1" in
+	list)
+		cat << 'EOF'
+{
+	"overview": {},
+	"campus_health": {},
+	"wan_reconnect": {},
+	"apply_scene": { "scene": "campus_safe" },
+	"set_campus": {
+		"ua3f_enabled": "1",
+		"ua3f_mode": "TPROXY",
+		"ua3f_ua": "FFF",
+		"ua3f_bypass443": "1",
+		"nft_ttl": "1",
+		"nft_tcpts": "1",
+		"nft_ipid": "1"
+	},
+	"set_watchdog": { "enabled": "1" },
+	"set_nat": { "hnat_enabled": "0", "flow_sw": "0", "fullcone": "0" },
+	"set_mac_clone": { "wan_mac": "", "wan_hostname": "*", "wan_sendcid": "0" },
+	"set_dnsproxy": { "enabled": "1", "upstream": "", "bootstrap": "", "filter_aaaa": "0" },
+	"test_dns": { "domain": "www.baidu.com" },
+	"set_passwall2": { "enabled": "1", "node": "nil" },
+	"set_hosts": { "action": "add", "name": "", "ip": "", "idx": "0" },
+	"set_wifi": {
+		"w24_disabled": "0", "w24_ssid": "", "w24_key": "",
+		"w5_disabled": "0", "w5_ssid": "", "w5_key": "", "w5_channel": "auto"
+	},
+	"set_fan": { "preset": "auto", "manual_speed": "128", "night_enabled": "0" },
+	"toggle_led": { "enabled": "1" },
+	"set_upnp": { "enabled": "1", "clear": "0" },
+	"set_portforward": {
+		"action": "toggle", "idx": "0", "name": "", "proto": "tcp udp",
+		"src_dport": "", "dest_ip": "", "dest_port": "", "enabled": "1"
+	},
+	"diag": { "kind": "ping", "target": "223.5.5.5", "filter": "" },
+	"export_uci": {}
+}
+EOF
+		;;
+	call)
+		read -r input
+		json_load "$input" 2>/dev/null || true
+		case "$2" in
+			overview)
+				read_overview
+				;;
+			campus_health)
+				read_wan_runtime
+				gw="${wan_gw:-10.155.16.1}"
+				ping_ok=0
+				ping_line="$(ping -c 2 -W 2 "$gw" 2>&1 | tail -n 2)"
+				ping -c 1 -W 2 "$gw" >/dev/null 2>&1 && ping_ok=1
+
+				dns_ok=0
+				if command -v timeout >/dev/null 2>&1; then
+					dns_out="$(timeout 6 nslookup www.baidu.com 127.0.0.1 2>&1)"
+					[ $? -eq 0 ] && dns_ok=1
+				else
+					dns_out="$(nslookup www.baidu.com 127.0.0.1 2>&1)"
+					[ $? -eq 0 ] && dns_ok=1
+				fi
+
+				# Bug fix: avoid "000000" when curl times out
+				miui_code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 http://connect.rom.miui.com/generate_204 2>/dev/null)"
+				[ -z "$miui_code" ] && miui_code="000"
+				baidu_code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 https://www.baidu.com 2>/dev/null)"
+				[ -z "$baidu_code" ] && baidu_code="000"
+
+				json_init
+				json_add_string "wan_ip" "$wan_ip"
+				json_add_string "gateway" "$gw"
+				json_add_int "ping_ok" "$ping_ok"
+				json_add_string "ping_summary" "$ping_line"
+				json_add_int "dns_ok" "$dns_ok"
+				json_add_string "dns_summary" "$(printf '%s' "$dns_out" | tail -n 3)"
+				json_add_string "miui_code" "$miui_code"
+				json_add_string "baidu_code" "$baidu_code"
+				json_dump
+				;;
+			wan_reconnect)
+				ifdown wan >/dev/null 2>&1 || true
+				sleep 1
+				ifup wan >/dev/null 2>&1 &
+				echo '{ "ok": true, "message": "已下发 ifup wan 重连换 IP，约 3–5 秒自动获取新地址" }'
+				;;
+			apply_scene)
+				json_get_var scene scene
+				case "$scene" in
+					campus_safe)
+						uci -q set mtkhnat.global.enable='0' || true
+						uci -q commit mtkhnat || true
+						[ -w /sys/kernel/debug/hnat/hook_toggle ] && echo 0 > /sys/kernel/debug/hnat/hook_toggle 2>/dev/null || true
+						uci set firewall.@defaults[0].flow_offloading='0'
+						uci set firewall.@defaults[0].flow_offloading_hw='0'
+						uci set firewall.@defaults[0].fullcone='0'
+						uci commit firewall
+						[ ! -f "$NFT_L3_FILE" ] && [ -f "$NFT_L3_DIS" ] && mv "$NFT_L3_DIS" "$NFT_L3_FILE"
+						if [ -f /etc/config/passwall2 ]; then
+							uci -q set passwall2.@global[0].enabled='0' || true
+							uci -q commit passwall2 || true
+							/etc/init.d/passwall2 stop >/dev/null 2>&1 || true
+						fi
+						if [ -f /etc/config/dnsproxy ]; then
+							uci -q set dnsproxy.global.enabled='0' || true
+							uci -q commit dnsproxy || true
+							/etc/init.d/dnsproxy stop >/dev/null 2>&1 || true
+						fi
+						uci -q del_list dhcp.@dnsmasq[0].server='127.0.0.1#5453' || true
+						uci set dhcp.@dnsmasq[0].noresolv='0'
+						uci commit dhcp
+						[ -x /etc/init.d/mtkhnat ] && /etc/init.d/mtkhnat restart >/dev/null 2>&1 &
+						/etc/init.d/firewall reload >/dev/null 2>&1 &
+						/etc/init.d/dnsmasq reload >/dev/null 2>&1 &
+						echo '{ "ok": true, "message": "已切至【校园网稳态模式】：关 HNAT/FullCone、保内核 L3、停代理与 DoH" }'
+						;;
+					doh)
+						if [ -f /etc/config/passwall2 ]; then
+							uci -q set passwall2.@global[0].enabled='0' || true
+							uci -q commit passwall2 || true
+							/etc/init.d/passwall2 stop >/dev/null 2>&1 || true
+						fi
+						uci -q set dnsproxy.global.enabled='1' || true
+						uci -q commit dnsproxy || true
+						uci set dhcp.@dnsmasq[0].noresolv='1'
+						uci -q del_list dhcp.@dnsmasq[0].server='127.0.0.1#5453' || true
+						uci add_list dhcp.@dnsmasq[0].server='127.0.0.1#5453'
+						uci commit dhcp
+						/etc/init.d/dnsproxy restart >/dev/null 2>&1 &
+						/etc/init.d/dnsmasq reload >/dev/null 2>&1 &
+						echo '{ "ok": true, "message": "已切至【加密 DNS 模式】：开启 Dnsproxy (#5453) + Dnsmasq，暂停 PassWall2" }'
+						;;
+					proxy)
+						if [ -f /etc/config/dnsproxy ]; then
+							uci -q set dnsproxy.global.enabled='0' || true
+							uci -q commit dnsproxy || true
+							/etc/init.d/dnsproxy stop >/dev/null 2>&1 || true
+						fi
+						uci -q del_list dhcp.@dnsmasq[0].server='127.0.0.1#5453' || true
+						uci set dhcp.@dnsmasq[0].noresolv='0'
+						uci commit dhcp
+						/etc/init.d/dnsmasq reload >/dev/null 2>&1 || true
+						uci -q set passwall2.@global[0].enabled='1' || true
+						uci -q commit passwall2 || true
+						/etc/init.d/passwall2 restart >/dev/null 2>&1 &
+						echo '{ "ok": true, "message": "已切至【科学模式】：停用独立 Dnsproxy，启动 PassWall2" }'
+						;;
+					*)
+						echo '{ "ok": false, "message": "未知场景预设" }'
+						;;
+				esac
+				;;
+			set_campus)
+				json_get_var ua3f_enabled ua3f_enabled
+				json_get_var ua3f_mode ua3f_mode
+				json_get_var ua3f_ua ua3f_ua
+				json_get_var ua3f_bypass443 ua3f_bypass443
+				json_get_var nft_ttl nft_ttl
+				json_get_var nft_tcpts nft_tcpts
+				json_get_var nft_ipid nft_ipid
+
+				if [ -f /etc/config/ua3f ]; then
+					ua_sec="$(get_ua3f_sec)"
+					[ -n "$ua3f_enabled" ] && {
+						uci -q set "ua3f.${ua_sec}.enabled=${ua3f_enabled}" || true
+						uci -q set "ua3f.enabled.enabled=${ua3f_enabled}" || true
+					}
+					[ -n "$ua3f_mode" ] && uci -q set "ua3f.${ua_sec}.server_mode=${ua3f_mode}" || true
+					[ -n "$ua3f_ua" ] && uci -q set "ua3f.${ua_sec}.ua=${ua3f_ua}" || true
+					# Keep UA3F built-in L3 disabled (missing kmod-nft-queue causes crash)
+					uci -q set "ua3f.${ua_sec}.set_ttl=0" || true
+					uci -q set "ua3f.${ua_sec}.set_ipid=0" || true
+					uci -q set "ua3f.${ua_sec}.del_tcpts=0" || true
+					[ -n "$ua3f_bypass443" ] && write_ua3f_bypass443 "$ua3f_bypass443"
+					uci commit ua3f
+					if [ "$ua3f_enabled" = "1" ]; then
+						/etc/init.d/ua3f restart >/dev/null 2>&1 &
+					else
+						/etc/init.d/ua3f stop >/dev/null 2>&1 &
+					fi
+				fi
+
+				if write_nft_l3_rules "${nft_ttl:-0}" "${nft_tcpts:-0}" "${nft_ipid:-0}"; then
+					/etc/init.d/firewall reload >/dev/null 2>&1 &
+					echo '{ "ok": true, "message": "UA3F (含 443 放行) 与 nftables 内核 L3 规则已保存并校验通过" }'
+				else
+					echo '{ "ok": false, "message": "nftables 语法校验失败，已自动回滚原 90-campus-ttl.nft" }'
+				fi
+				;;
+			set_watchdog)
+				json_get_var enabled enabled
+				if [ -x /etc/init.d/campus-watchdog ]; then
+					if [ "$enabled" = "1" ]; then
+						/etc/init.d/campus-watchdog enable >/dev/null 2>&1 || true
+						/etc/init.d/campus-watchdog restart >/dev/null 2>&1 &
+						echo '{ "ok": true, "message": "黑洞看门狗服务已开启" }'
+					else
+						/etc/init.d/campus-watchdog stop >/dev/null 2>&1 || true
+						/etc/init.d/campus-watchdog disable >/dev/null 2>&1 || true
+						echo '{ "ok": true, "message": "黑洞看门狗服务已关闭" }'
+					fi
+				elif [ -f "$CRON_FILE" ] && grep -q 'campus-watchdog' "$CRON_FILE" 2>/dev/null; then
+					if [ "$enabled" = "1" ]; then
+						sed -i '/campus-watchdog/{s/^[[:space:]]*#ve-wd-off#[[:space:]]*//;s/^[[:space:]]*#[[:space:]]*//}' "$CRON_FILE"
+						/etc/init.d/cron reload >/dev/null 2>&1 || /etc/init.d/cron restart >/dev/null 2>&1 &
+						echo '{ "ok": true, "message": "黑洞看门狗定时任务已开启" }'
+					else
+						sed -i '/campus-watchdog/{/^[[:space:]]*#/!s/^/#ve-wd-off# /}' "$CRON_FILE"
+						/etc/init.d/cron reload >/dev/null 2>&1 || /etc/init.d/cron restart >/dev/null 2>&1 &
+						echo '{ "ok": true, "message": "黑洞看门狗定时任务已暂停" }'
+					fi
+				else
+					echo '{ "ok": false, "message": "未找到 /etc/init.d/campus-watchdog 或 crontab 中的 campus-watchdog 任务" }'
+				fi
+				;;
+			set_nat)
+				json_get_var hnat_enabled hnat_enabled
+				json_get_var flow_sw flow_sw
+				json_get_var fullcone fullcone
+				if [ "$hnat_enabled" = "1" ]; then
+					uci -q set mtkhnat.global.enable='1' || true
+					uci -q commit mtkhnat || true
+					uci set firewall.@defaults[0].flow_offloading='1'
+					uci set firewall.@defaults[0].flow_offloading_hw='1'
+					[ -w /sys/kernel/debug/hnat/hook_toggle ] && echo 1 > /sys/kernel/debug/hnat/hook_toggle 2>/dev/null || true
+				else
+					uci -q set mtkhnat.global.enable='0' || true
+					uci -q commit mtkhnat || true
+					uci set firewall.@defaults[0].flow_offloading_hw='0'
+					uci set firewall.@defaults[0].flow_offloading="${flow_sw:-0}"
+					[ -w /sys/kernel/debug/hnat/hook_toggle ] && echo 0 > /sys/kernel/debug/hnat/hook_toggle 2>/dev/null || true
+				fi
+				[ -n "$fullcone" ] && uci set firewall.@defaults[0].fullcone="$fullcone"
+				uci commit firewall
+				[ -x /etc/init.d/mtkhnat ] && /etc/init.d/mtkhnat restart >/dev/null 2>&1 &
+				/etc/init.d/firewall reload >/dev/null 2>&1 &
+				echo '{ "ok": true, "message": "MTK HNAT (持久化) 与 FullCone 已更新" }'
+				;;
+			set_mac_clone)
+				json_get_var wan_mac wan_mac
+				json_get_var wan_hostname wan_hostname
+				json_get_var wan_sendcid wan_sendcid
+				clean_mac="$(sanitize_mac "$wan_mac")"
+				if [ -n "$clean_mac" ]; then
+					uci set network.@device[1].macaddr="$clean_mac"
+				else
+					uci -q delete network.@device[1].macaddr || true
+				fi
+				[ -n "$wan_hostname" ] && uci set network.wan.hostname="$(sanitize_hostname "$wan_hostname")"
+				if [ "$wan_sendcid" = "0" ]; then
+					uci set network.wan.sendclientid='0'
+				elif [ "$wan_sendcid" = "1" ]; then
+					uci -q delete network.wan.sendclientid || true
+				fi
+				uci commit network
+				ifup wan >/dev/null 2>&1 &
+				echo '{ "ok": true, "message": "WAN MAC / Hostname / ClientID 伪装已更新并执行 ifup wan" }'
+				;;
+			set_dnsproxy)
+				json_get_var enabled enabled
+				json_get_var upstream upstream
+				json_get_var bootstrap bootstrap
+				json_get_var filter_aaaa filter_aaaa
+				if [ "$enabled" = "1" ]; then
+					if [ -f /etc/config/passwall2 ]; then
+						uci -q set passwall2.@global[0].enabled='0' || true
+						uci -q commit passwall2 || true
+						/etc/init.d/passwall2 stop >/dev/null 2>&1 || true
+					fi
+					uci -q set dnsproxy.global.enabled='1' || true
+					[ -n "$upstream" ] && uci -q set "dnsproxy.servers.upstream=${upstream}" || true
+					# Bug fix: preserve space-separated multiple bootstrap servers via uci add_list
+					if [ -n "$bootstrap" ]; then
+						uci -q delete dnsproxy.servers.bootstrap || true
+						for b in $bootstrap; do
+							sb="$(sanitize_host "$b")"
+							[ -n "$sb" ] && uci -q add_list "dnsproxy.servers.bootstrap=${sb}" || true
+						done
+					fi
+					uci -q commit dnsproxy || true
+					uci set dhcp.@dnsmasq[0].noresolv='1'
+					uci -q del_list dhcp.@dnsmasq[0].server='127.0.0.1#5453' || true
+					uci add_list dhcp.@dnsmasq[0].server='127.0.0.1#5453'
+					[ -n "$filter_aaaa" ] && uci set dhcp.@dnsmasq[0].filter_aaaa="$filter_aaaa"
+					uci commit dhcp
+					/etc/init.d/dnsproxy restart >/dev/null 2>&1 &
+					/etc/init.d/dnsmasq reload >/dev/null 2>&1 &
+					echo '{ "ok": true, "message": "Dnsproxy (#5453) + Dnsmasq 已联动开启，PassWall2 已自动暂停" }'
+				else
+					uci -q set dnsproxy.global.enabled='0' || true
+					uci -q commit dnsproxy || true
+					uci -q del_list dhcp.@dnsmasq[0].server='127.0.0.1#5453' || true
+					uci set dhcp.@dnsmasq[0].noresolv='0'
+					[ -n "$filter_aaaa" ] && uci set dhcp.@dnsmasq[0].filter_aaaa="$filter_aaaa"
+					uci commit dhcp
+					/etc/init.d/dnsproxy stop >/dev/null 2>&1 || true
+					/etc/init.d/dnsmasq reload >/dev/null 2>&1 &
+					echo '{ "ok": true, "message": "已停用独立 Dnsproxy 并恢复 Dnsmasq 默认解析" }'
+				fi
+				;;
+			test_dns)
+				json_get_var domain domain
+				safe_d="$(sanitize_host "${domain:-www.baidu.com}")"
+				t0="$(awk '{print int($1*1000)}' /proc/uptime 2>/dev/null || echo 0)"
+				if command -v timeout >/dev/null 2>&1; then
+					out="$(timeout 8 nslookup "$safe_d" 127.0.0.1 2>&1)"
+					rc=$?
+				else
+					out="$(nslookup "$safe_d" 127.0.0.1 2>&1)"
+					rc=$?
+				fi
+				t1="$(awk '{print int($1*1000)}' /proc/uptime 2>/dev/null || echo 0)"
+				ms=$((t1 - t0))
+				[ "$ms" -lt 0 ] && ms=0
+				ok_flag=0
+				[ "$rc" -eq 0 ] && ok_flag=1
+				json_init
+				json_add_boolean "ok" "$ok_flag"
+				json_add_int "ms" "$ms"
+				json_add_string "output" "$out"
+				json_dump
+				;;
+			set_passwall2)
+				json_get_var enabled enabled
+				json_get_var node node
+				if [ "$enabled" = "1" ] && [ -f /etc/config/dnsproxy ]; then
+					uci -q set dnsproxy.global.enabled='0' || true
+					uci -q commit dnsproxy || true
+					/etc/init.d/dnsproxy stop >/dev/null 2>&1 || true
+					uci -q del_list dhcp.@dnsmasq[0].server='127.0.0.1#5453' || true
+					uci set dhcp.@dnsmasq[0].noresolv='0'
+					uci commit dhcp
+					/etc/init.d/dnsmasq reload >/dev/null 2>&1 || true
+				fi
+				[ -n "$enabled" ] && uci set passwall2.@global[0].enabled="$enabled"
+				[ -n "$node" ] && uci set passwall2.@global[0].node="$node"
+				uci commit passwall2
+				/etc/init.d/passwall2 restart >/dev/null 2>&1 &
+				echo '{ "ok": true, "message": "PassWall2 状态与节点已切换" }'
+				;;
+			set_hosts)
+				json_get_var action action
+				json_get_var name name
+				json_get_var ip ip
+				json_get_var idx idx
+				if [ "$action" = "add" ] && [ -n "$name" ] && [ -n "$ip" ]; then
+					sec="$(uci add dhcp domain)"
+					uci set "dhcp.${sec}.name=$(sanitize_host "$name")"
+					uci set "dhcp.${sec}.ip=$(sanitize_host "$ip")"
+					uci commit dhcp
+					/etc/init.d/dnsmasq reload >/dev/null 2>&1 &
+					echo '{ "ok": true, "message": "已添加自定义 Hosts" }'
+				elif [ "$action" = "del" ] && [ -n "$idx" ]; then
+					uci -q delete "dhcp.@domain[$(sanitize_port "$idx")]" || true
+					uci commit dhcp
+					/etc/init.d/dnsmasq reload >/dev/null 2>&1 &
+					echo '{ "ok": true, "message": "已删除 Hosts 记录" }'
+				else
+					echo '{ "ok": false, "message": "参数不完整" }'
+				fi
+				;;
+			set_wifi)
+				json_get_var w24_disabled w24_disabled
+				json_get_var w24_ssid w24_ssid
+				json_get_var w24_key w24_key
+				json_get_var w5_disabled w5_disabled
+				json_get_var w5_ssid w5_ssid
+				json_get_var w5_key w5_key
+				json_get_var w5_channel w5_channel
+				find_wifi_pair
+				if uci -q get "wireless.${W24_IF}" >/dev/null 2>&1; then
+					[ -n "$w24_disabled" ] && uci set "wireless.${W24_IF}.disabled=${w24_disabled}"
+					[ -n "$w24_ssid" ] && uci set "wireless.${W24_IF}.ssid=${w24_ssid}"
+					[ -n "$w24_key" ] && uci set "wireless.${W24_IF}.key=${w24_key}"
+				fi
+				if uci -q get "wireless.${W5_IF}" >/dev/null 2>&1; then
+					[ -n "$w5_disabled" ] && uci set "wireless.${W5_IF}.disabled=${w5_disabled}"
+					[ -n "$w5_ssid" ] && uci set "wireless.${W5_IF}.ssid=${w5_ssid}"
+					[ -n "$w5_key" ] && uci set "wireless.${W5_IF}.key=${w5_key}"
+				fi
+				if uci -q get "wireless.${W5_DEV}" >/dev/null 2>&1; then
+					[ -n "$w5_channel" ] && uci set "wireless.${W5_DEV}.channel=${w5_channel}"
+				fi
+				uci commit wireless
+				wifi reload >/dev/null 2>&1 &
+				echo '{ "ok": true, "message": "MTWiFi (2.4G / 5G) 已保存并后台重载" }'
+				;;
+			set_fan)
+				json_get_var preset preset
+				json_get_var manual_speed manual_speed
+				json_get_var night_enabled night_enabled
+				if [ -f /etc/config/fancontrol ]; then
+					case "$preset" in
+						silent)
+							uci set fancontrol.main.mode='auto'
+							uci set fancontrol.main.auto_temp_low='62'
+							uci set fancontrol.main.auto_temp_mid='72'
+							uci set fancontrol.main.auto_temp_high='82'
+							uci set fancontrol.main.auto_pwm_low='45'
+							uci set fancontrol.main.auto_pwm_mid='102'
+							uci set fancontrol.main.auto_pwm_high='178'
+							;;
+						full)
+							uci set fancontrol.main.mode='manual'
+							uci set fancontrol.main.manual_speed='255'
+							;;
+						manual)
+							uci set fancontrol.main.mode='manual'
+							uci set fancontrol.main.manual_speed="$(sanitize_port "${manual_speed:-128}")"
+							;;
+						*)
+							uci set fancontrol.main.mode='auto'
+							uci set fancontrol.main.auto_temp_low='55'
+							uci set fancontrol.main.auto_temp_mid='65'
+							uci set fancontrol.main.auto_temp_high='75'
+							uci set fancontrol.main.auto_pwm_low='51'
+							uci set fancontrol.main.auto_pwm_mid='128'
+							uci set fancontrol.main.auto_pwm_high='204'
+							;;
+					esac
+					[ -n "$night_enabled" ] && uci set fancontrol.main.night_enabled="$night_enabled"
+					uci commit fancontrol
+					/etc/init.d/fancontrol restart >/dev/null 2>&1 &
+				fi
+				echo '{ "ok": true, "message": "风扇温控 (0–255 PWM) 已生效" }'
+				;;
+			toggle_led)
+				json_get_var enabled enabled
+				if [ "$enabled" = "0" ]; then
+					[ -w /sys/class/leds/blue:status/brightness ] && echo 0 > /sys/class/leds/blue:status/brightness 2>/dev/null || true
+					echo '{ "ok": true, "message": "blue:status 指示灯已关闭" }'
+				else
+					[ -w /sys/class/leds/blue:status/brightness ] && echo 1 > /sys/class/leds/blue:status/brightness 2>/dev/null || true
+					echo '{ "ok": true, "message": "blue:status 指示灯已开启" }'
+				fi
+				;;
+			set_upnp)
+				json_get_var enabled enabled
+				json_get_var clear clear
+				[ "$clear" = "1" ] && { : > /var/run/miniupnpd.leases 2>/dev/null || true; }
+				if uci -q get upnpd.config >/dev/null 2>&1 && [ -n "$enabled" ]; then
+					uci set upnpd.config.enabled="$enabled"
+					uci commit upnpd
+				fi
+				/etc/init.d/miniupnpd restart >/dev/null 2>&1 &
+				echo '{ "ok": true, "message": "UPnP 配置已更新" }'
+				;;
+			set_portforward)
+				json_get_var action action
+				json_get_var idx idx
+				json_get_var name name
+				json_get_var proto proto
+				json_get_var src_dport src_dport
+				json_get_var dest_ip dest_ip
+				json_get_var dest_port dest_port
+				json_get_var enabled enabled
+				if [ "$action" = "toggle" ]; then
+					uci set "firewall.@redirect[$(sanitize_port "$idx")].enabled=${enabled:-1}"
+				elif [ "$action" = "del" ]; then
+					uci -q delete "firewall.@redirect[$(sanitize_port "$idx")]" || true
+				elif [ "$action" = "add" ] && [ -n "$src_dport" ] && [ -n "$dest_ip" ]; then
+					sec="$(uci add firewall redirect)"
+					uci set "firewall.${sec}.name=${name:-PortForward}"
+					uci set "firewall.${sec}.src=wan"
+					uci set "firewall.${sec}.dest=lan"
+					uci set "firewall.${sec}.target=DNAT"
+					uci set "firewall.${sec}.proto=${proto:-tcp udp}"
+					uci set "firewall.${sec}.src_dport=$(sanitize_port "$src_dport")"
+					uci set "firewall.${sec}.dest_ip=$(sanitize_host "$dest_ip")"
+					uci set "firewall.${sec}.dest_port=$(sanitize_port "${dest_port:-$src_dport}")"
+					uci set "firewall.${sec}.enabled=1"
+				fi
+				uci commit firewall
+				/etc/init.d/firewall reload >/dev/null 2>&1 &
+				echo '{ "ok": true, "message": "端口转发规则已更新" }'
+				;;
+			diag)
+				json_get_var kind kind
+				json_get_var target target
+				json_get_var filter filter
+				safe_t="$(sanitize_host "${target:-223.5.5.5}")"
+				run_cmd() {
+					if command -v timeout >/dev/null 2>&1; then timeout 12 "$@" 2>&1; else "$@" 2>&1; fi
+				}
+				case "$kind" in
+					ping) out="$(run_cmd ping -c 3 -W 2 "$safe_t")" ;;
+					dns) out="$(run_cmd nslookup "$safe_t")" ;;
+					watchdog_log)
+						if [ -r "$WD_LOG" ]; then
+							out="$(tail -n 50 "$WD_LOG" 2>&1)"
+							[ -z "$out" ] && out="(/tmp/campus-watchdog.log 为空)"
+						else
+							out="(未找到 /tmp/campus-watchdog.log)"
+						fi
+						;;
+					ua3f_err)
+						out="$(logread -l 200 2>&1 | grep -iE 'ua3f' | grep -iE 'err|warn|fail|panic|timeout|reset|443' | tail -n 20)"
+						[ -z "$out" ] && out="$(logread -l 150 2>&1 | grep -iE 'ua3f' | tail -n 20)"
+						[ -z "$out" ] && out="(最近日志中无 ua3f 记录)"
+						;;
+					log)
+						if [ -n "$filter" ]; then
+							safe_f="$(printf '%s' "$filter" | tr -cd 'a-zA-Z0-9._-')"
+							out="$(logread -l 150 2>&1 | grep -i "$safe_f" | tail -n 50)"
+						else
+							out="$(logread -l 50 2>&1)"
+						fi
+						;;
+					*) out="unsupported diag kind" ;;
+				esac
+				json_init
+				json_add_boolean "ok" 1
+				json_add_string "output" "$out"
+				json_dump
+				;;
+			export_uci)
+				dump=""
+				for cfg in network firewall dhcp dnsproxy ua3f fancontrol; do
+					if [ -f "/etc/config/${cfg}" ]; then
+						dump="${dump}===== /etc/config/${cfg} =====
+$(uci -q export "$cfg" 2>/dev/null)
+
+"
+					fi
+				done
+				json_init
+				json_add_boolean "ok" 1
+				json_add_string "content" "$dump"
+				json_dump
+				;;
+		esac
+		;;
+esac
