@@ -17,9 +17,9 @@ case "$1" in
 				fi
 
 				if [ "$ua3f_run" = "1" ]; then
-					mode_txt="模式 B (内核+UA3F)"
+					mode_txt="内核 + UA3F"
 				elif [ "$l3_on" = "1" ]; then
-					mode_txt="模式 A (原生极速)"
+					mode_txt="原生内核"
 				else
 					mode_txt="未开启"
 				fi

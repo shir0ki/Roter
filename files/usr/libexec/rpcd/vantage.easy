@@ -1,5 +1,5 @@
 #!/bin/sh
-# rpcd backend for luci-app-vantage-easy v5.4 (GL-MT3600BE · OpenWrt 25.12)
+# rpcd backend for luci-app-vantage-easy v5.8 (OpenWrt 25.12)
 . /usr/share/libubox/jshn.sh
 
 NFT_L3_FILE="/etc/nftables.d/90-campus-ttl.nft"
@@ -259,7 +259,7 @@ write_ua3f_bypass443() {
 
 read_wan_runtime() {
 	wan_ip="--"
-	wan_gw="$(ip route show default 2>/dev/null | awk '/via/ {print $3; exit}')"
+	wan_gw=""
 	wan_up=0
 	wan_uptime=0
 	if command -v ubus >/dev/null 2>&1; then
@@ -282,6 +282,10 @@ read_wan_runtime() {
 			' 2>/dev/null)"
 		fi
 	fi
+	if [ -z "$wan_gw" ]; then
+		wan_gw="$(ip -4 route show default 2>/dev/null | awk '/default/ {print $3; exit}')"
+	fi
+	[ -z "$wan_gw" ] && wan_gw="--"
 }
 
 read_pw2_panel() {
@@ -385,6 +389,29 @@ read_pw2_panel() {
 			});
 		}
 
+		let global_node = c.get("passwall2", "@global[0]", "node") || "nil";
+		let node_proto = {};
+		let first_shunt = "";
+		let first_proxy = "";
+		c.foreach("passwall2", "nodes", (s) => {
+			let nid = s[".name"];
+			let proto = s.protocol || "";
+			node_proto[nid] = proto;
+			if (proto == "_shunt") {
+				if (!first_shunt) first_shunt = nid;
+			} else if (proto != "_direct" && proto != "_blackhole") {
+				if (!first_proxy) first_proxy = nid;
+			}
+		});
+
+		function classify_mode(enabled, node_val, tcp_on, udp_on) {
+			if (enabled == "1" && !tcp_on && !udp_on) return "direct";
+			let eff = (enabled == "1" && node_val && node_val != "default") ? node_val : global_node;
+			if (!eff || eff == "nil") return "direct";
+			if (node_proto[eff] == "_shunt") return "shunt";
+			return "global";
+		}
+
 		let acls = [];
 		c.foreach("passwall2", "acl_rule", (s) => {
 			let src_raw = s.sources || "";
@@ -418,20 +445,21 @@ read_pw2_panel() {
 				}
 				if (hit) break;
 			}
-			let mode = "default";
 			let tcp_on = 1;
 			let udp_on = 1;
 			let node = "default";
 			let rule_id = "";
 			let remarks = n.hostname;
+			let acl_en = "0";
 			if (hit) {
 				rule_id = hit.id;
 				remarks = hit.remarks || n.hostname;
 				node = hit.node || "default";
+				acl_en = hit.enabled;
 				tcp_on = (hit.tcp_no_redir == "disable") ? 0 : 1;
 				udp_on = (hit.udp_no_redir == "disable") ? 0 : 1;
-				if (hit.enabled == "1") mode = (!tcp_on && !udp_on) ? "direct" : "proxy";
 			}
+			let mode = classify_mode(acl_en, node, tcp_on, udp_on);
 			push(devices, {
 				state: n.state,
 				online: 1,
@@ -456,8 +484,7 @@ read_pw2_panel() {
 			if (matched_acl[a.id]) continue;
 			let tcp_on = (a.tcp_no_redir == "disable") ? 0 : 1;
 			let udp_on = (a.udp_no_redir == "disable") ? 0 : 1;
-			let mode = "default";
-			if (a.enabled == "1") mode = (!tcp_on && !udp_on) ? "direct" : "proxy";
+			let mode = classify_mode(a.enabled, a.node, tcp_on, udp_on);
 			push(devices, {
 				state: "offline",
 				online: 0,
@@ -624,6 +651,12 @@ read_overview() {
 	dhcp_clients=0
 	[ -r /tmp/dhcp.leases ] && dhcp_clients="$(awk 'NF>=3{c++} END{print c+0}' /tmp/dhcp.leases 2>/dev/null || echo 0)"
 
+	router_hostname="$(uci -q get system.@system[0].hostname || cat /proc/sys/kernel/hostname 2>/dev/null || echo OpenWrt)"
+	router_model=""
+	[ -r /tmp/sysinfo/model ] && router_model="$(tr -d "\r\n" < /tmp/sysinfo/model 2>/dev/null)"
+	[ -z "$router_model" ] && router_model="$router_hostname"
+	lan_ip="$(uci -q get network.lan.ipaddr || echo --)"
+
 	mem_avail_mb=0
 	mem_total_mb=0
 	if [ -r /proc/meminfo ]; then
@@ -720,6 +753,9 @@ read_overview() {
 	json_init
 
 	json_add_object "summary"
+		json_add_string "router_model" "$router_model"
+		json_add_string "router_hostname" "$router_hostname"
+		json_add_string "lan_ip" "$lan_ip"
 		json_add_string "wan_ip" "$wan_ip"
 		json_add_string "wan_gw" "$wan_gw"
 		json_add_int "wan_up" "$wan_up"
@@ -776,9 +812,11 @@ read_overview() {
 		if [ -f /etc/config/passwall2 ]; then
 			for nid in $(uci -q show passwall2 | sed -n 's/^passwall2\.\([^.=]*\)=nodes$/\1/p'); do
 				nrem="$(uci -q get "passwall2.${nid}.remarks" || uci -q get "passwall2.${nid}.address" || echo "$nid")"
+				nproto="$(uci -q get "passwall2.${nid}.protocol" || echo '')"
 				json_add_object ""
 				json_add_string "id" "$nid"
 				json_add_string "remarks" "$nrem"
+				json_add_string "protocol" "$nproto"
 				json_close_object
 			done
 		fi
@@ -936,9 +974,56 @@ EOF
 					done
 				fi
 
+				# Inspect PassWall2 global node, first _shunt node, and default non-_shunt proxy node
+				g_node="$(uci -q get passwall2.@global[0].node || echo nil)"
+				g_proto=""
+				[ -n "$g_node" ] && [ "$g_node" != "nil" ] && g_proto="$(uci -q get "passwall2.${g_node}.protocol" || echo '')"
+
+				shunt_nid=""
+				proxy_nid=""
+				if [ "$g_proto" = "_shunt" ]; then
+					shunt_nid="$g_node"
+					for cand_k in default_node ProxyFront ProxyGame; do
+						cand_v="$(uci -q get "passwall2.${g_node}.${cand_k}" || echo '')"
+						if [ -n "$cand_v" ] && [ "$cand_v" != "nil" ] && [ "$cand_v" != "_direct" ] && [ "$cand_v" != "_blackhole" ] && [ "$cand_v" != "_default" ]; then
+							cp="$(uci -q get "passwall2.${cand_v}.protocol" || echo '')"
+							if [ "$cp" != "_shunt" ] && [ -n "$cp" ]; then
+								proxy_nid="$cand_v"
+								break
+							fi
+						fi
+					done
+				fi
+				for nid in $(uci -q show passwall2 | sed -n 's/^passwall2\.\([^.=]*\)=nodes$/\1/p'); do
+					np="$(uci -q get "passwall2.${nid}.protocol" || echo '')"
+					if [ "$np" = "_shunt" ]; then
+						[ -z "$shunt_nid" ] && shunt_nid="$nid"
+					elif [ "$np" != "_direct" ] && [ "$np" != "_blackhole" ] && [ -n "$np" ]; then
+						[ -z "$proxy_nid" ] && proxy_nid="$nid"
+					fi
+				done
+
+				# Normalize legacy mode names
+				[ "$mode" = "default" ] && mode="shunt"
+				[ "$mode" = "proxy" ] && mode="global"
+
+				if [ "$mode" = "global" ]; then
+					target_node="$node"
+					if [ -z "$target_node" ] || [ "$target_node" = "default" ] || [ "$target_node" = "nil" ]; then
+						target_node="$proxy_nid"
+					else
+						tp="$(uci -q get "passwall2.${target_node}.protocol" || echo '')"
+						[ "$tp" = "_shunt" ] && target_node="$proxy_nid"
+					fi
+					if [ -z "$target_node" ]; then
+						echo '{ "ok": false, "message": "未找到可用的独立代理节点，请先在 PassWall2 添加代理节点或在「详情」中指定" }'
+						exit 0
+					fi
+				fi
+
 				if [ -z "$sec" ]; then
-					if [ "$mode" = "default" ]; then
-						echo '{ "ok": true, "message": "该设备已处于跟随默认策略" }'
+					if [ "$mode" = "shunt" ] && [ "$g_proto" = "_shunt" ] && [ "${tcp_on:-1}" = "1" ] && [ "${udp_on:-1}" = "1" ]; then
+						echo '{ "ok": true, "message": "该设备已处于配置文件分流模式" }'
 						exit 0
 					fi
 					sec="$(uci add passwall2 acl_rule)"
@@ -947,16 +1032,22 @@ EOF
 					uci set "passwall2.${sec}.interface=br-lan"
 				fi
 
-				if [ "$mode" = "default" ]; then
-					uci set "passwall2.${sec}.enabled=0"
-				elif [ "$mode" = "direct" ]; then
+				if [ "$mode" = "direct" ]; then
 					uci set "passwall2.${sec}.enabled=1"
 					uci set "passwall2.${sec}.node=default"
 					uci set "passwall2.${sec}.tcp_no_redir_ports=disable"
 					uci set "passwall2.${sec}.udp_no_redir_ports=disable"
-				else
-					uci set "passwall2.${sec}.enabled=1"
-					uci set "passwall2.${sec}.node=${node:-default}"
+					msg="已设为【直连】：该设备直接转发，不走代理"
+				elif [ "$mode" = "shunt" ]; then
+					if [ "$g_proto" = "_shunt" ]; then
+						uci set "passwall2.${sec}.enabled=1"
+						uci set "passwall2.${sec}.node=default"
+					elif [ -n "$shunt_nid" ]; then
+						uci set "passwall2.${sec}.enabled=1"
+						uci set "passwall2.${sec}.node=${shunt_nid}"
+					else
+						uci set "passwall2.${sec}.enabled=0"
+					fi
 					if [ "$tcp_on" = "0" ]; then
 						uci set "passwall2.${sec}.tcp_no_redir_ports=disable"
 					else
@@ -967,11 +1058,30 @@ EOF
 					else
 						uci set "passwall2.${sec}.udp_no_redir_ports=default"
 					fi
+					msg="已设为【分流】：该设备按 PassWall2 配置文件智能分流"
+				else
+					uci set "passwall2.${sec}.enabled=1"
+					uci set "passwall2.${sec}.node=${target_node}"
+					if [ "$tcp_on" = "0" ]; then
+						uci set "passwall2.${sec}.tcp_no_redir_ports=disable"
+					else
+						uci set "passwall2.${sec}.tcp_no_redir_ports=default"
+					fi
+					if [ "$udp_on" = "0" ]; then
+						uci set "passwall2.${sec}.udp_no_redir_ports=disable"
+					else
+						uci set "passwall2.${sec}.udp_no_redir_ports=default"
+					fi
+					tn_rem="$(uci -q get "passwall2.${target_node}.remarks" || echo "$target_node")"
+					msg="已设为【全局】：该设备全部流量直走代理节点 (${tn_rem})"
 				fi
 
 				uci commit passwall2
 				/etc/init.d/passwall2 restart >/dev/null 2>&1 &
-				echo '{ "ok": true, "message": "设备 PassWall2 ACL 策略已保存并重载" }'
+				json_init
+				json_add_boolean "ok" 1
+				json_add_string "message" "$msg"
+				json_dump
 				;;
 			set_pw2_shunt)
 				json_get_var group group
@@ -1045,10 +1155,15 @@ EOF
 				;;
 			campus_health)
 				read_wan_runtime
-				gw="${wan_gw:-$(ip route show default 2>/dev/null | awk '/via/ {print $3; exit}')}"
+				gw="$wan_gw"
 				ping_ok=0
-				ping_line="$(ping -c 2 -W 2 "$gw" 2>&1 | tail -n 2)"
-				ping -c 1 -W 2 "$gw" >/dev/null 2>&1 && ping_ok=1
+				if [ -n "$gw" ] && [ "$gw" != "--" ]; then
+					ping_line="$(ping -c 2 -W 2 "$gw" 2>&1 | tail -n 2)"
+					ping -c 1 -W 2 "$gw" >/dev/null 2>&1 && ping_ok=1
+				else
+					gw="--"
+					ping_line="未检测到默认网关"
+				fi
 
 				dns_ok=0
 				if command -v timeout >/dev/null 2>&1; then

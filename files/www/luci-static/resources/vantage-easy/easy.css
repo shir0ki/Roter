@@ -186,3 +186,152 @@
 .ve-switch input:checked + .ve-slider::before {
   transform: translateX(20px); background: #111317;
 }
+
+/* Vantage-Native Network Path Topology (Fig2 fused into Fig3 style, Light & Dark adaptive) */
+.ve-path-card {
+  position: relative;
+  background: var(--s2, #1b1d21);
+  background-image: radial-gradient(var(--line-2, rgba(128,128,128,.22)) 1px, transparent 1px);
+  background-size: 16px 16px;
+  border: 1px solid var(--line, #262a2f);
+  border-radius: var(--r-xl, 12px);
+  padding: 16px 18px;
+  overflow-x: auto;
+}
+.ve-path-flow {
+  display: grid;
+  grid-template-columns: minmax(170px, 1fr) 92px minmax(210px, 1.15fr) 64px minmax(250px, 1.45fr);
+  align-items: center;
+  min-width: 780px;
+  padding: 6px 0;
+}
+.ve-node {
+  background: var(--s1, #15171a);
+  border: 1px solid var(--line-2, #353a41);
+  border-radius: var(--r-xl, 12px);
+  padding: 12px 14px;
+  display: flex; align-items: center; gap: 11px;
+  box-shadow: 0 1px 3px rgba(0,0,0,.06);
+}
+.ve-node.hero {
+  border-color: var(--accent-line, #8db20f);
+  box-shadow: 0 0 0 1px var(--accent-line, rgba(141,178,15,.35));
+}
+.ve-node.dashed {
+  border-style: dashed;
+  opacity: .68;
+}
+.ve-node-ico {
+  width: 34px; height: 34px; border-radius: 10px; flex-shrink: 0;
+  display: flex; align-items: center; justify-content: center;
+  background: var(--s3, #22252a); color: var(--text-2, #a9afb7);
+  font-size: 15px; font-weight: 700;
+}
+.ve-node-ico.lime {
+  background: var(--accent, #c8f031); color: #111317;
+}
+.ve-node-title { font-size: 13px; font-weight: 700; color: var(--text, #e8eaed); line-height: 1.3; }
+.ve-node-sub { font-size: 11.5px; color: var(--text-2, #a9afb7); margin-top: 2px; font-family: var(--mono, monospace); }
+.ve-node-tag {
+  display: inline-flex; align-items: center; gap: 4px;
+  font-size: 10.5px; font-weight: 700; padding: 1px 7px; border-radius: 6px;
+  margin-bottom: 4px;
+}
+.ve-node-tag.proxy { background: rgba(59,130,246,.15); color: #3b82f6; }
+.ve-node-tag.direct { background: rgba(16,185,129,.15); color: #10b981; }
+.ve-node-tag.off { background: var(--s3, #22252a); color: var(--text-2, #a9afb7); }
+
+.ve-link-mid {
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px;
+  padding: 0 4px;
+}
+.ve-link-line {
+  width: 100%; height: 2px; background: var(--line-2, #353a41); border-radius: 2px;
+}
+.ve-link-meta {
+  font-size: 10.5px; font-family: var(--mono, monospace); color: var(--text-2, #a9afb7);
+  white-space: nowrap; text-align: center;
+}
+.ve-branch-svg { width: 64px; height: 148px; display: block; overflow: visible; }
+.ve-branches { display: flex; flex-direction: column; gap: 12px; }
+.ve-branch-row { display: flex; align-items: center; gap: 8px; }
+.ve-branch-box {
+  flex: 1; min-width: 0;
+  background: var(--s1, #15171a);
+  border: 1px solid var(--line-2, #353a41);
+  border-radius: var(--r-xl, 12px);
+  padding: 10px 13px;
+}
+.ve-branch-box.dashed { border-style: dashed; opacity: .65; }
+.ve-branch-box.active-proxy { border-color: rgba(59,130,246,.55); }
+.ve-branch-box.active-direct { border-color: rgba(16,185,129,.55); }
+.ve-dots-line {
+  display: flex; align-items: center; gap: 6px; margin-top: 5px;
+  font-size: 11.5px; color: var(--text-2, #a9afb7);
+}
+.ve-dots { display: inline-flex; gap: 3px; align-items: center; }
+.ve-dot { width: 6px; height: 6px; border-radius: 50%; display: inline-block; }
+.ve-dot.green { background: #10b981; }
+.ve-dot.blue { background: #3b82f6; }
+.ve-dot.gray { background: var(--line-2, #6b7280); }
+
+/* Fig1-Style Sleek Device Shunt Cards + 3-Segment Pill */
+.ve-dev-card {
+  background: var(--s1, #15171a);
+  border: 1px solid var(--line, #262a2f);
+  border-radius: var(--r-lg, 10px);
+  padding: 11px 14px;
+  margin-bottom: 8px;
+  transition: border-color .15s ease;
+}
+.ve-dev-card:hover { border-color: var(--line-2, #353a41); }
+.ve-dev-main {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+}
+.ve-dev-info { min-width: 210px; flex: 1; }
+.ve-dev-name-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.ve-dev-name { font-size: 13.5px; font-weight: 700; color: var(--text, #e8eaed); }
+.ve-dev-right { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.ve-dev-rate {
+  font-family: var(--mono, monospace); font-size: 12px; font-weight: 600;
+  color: var(--text, #e8eaed); white-space: nowrap;
+}
+.ve-seg {
+  display: inline-flex; align-items: center; gap: 2px; padding: 3px;
+  background: var(--seg-bg, var(--s3, #22252a));
+  border: 1px solid var(--line, #262a2f);
+  border-radius: var(--r-lg, 8px);
+}
+.ve-seg-btn {
+  border: none; background: transparent; color: var(--text-2, #a9afb7);
+  padding: 4px 10px; border-radius: 6px; font-size: 12px; font-weight: 600;
+  cursor: pointer; font-family: inherit; transition: all .14s ease;
+}
+.ve-seg-btn:hover { color: var(--text, #e8eaed); }
+.ve-seg-btn.active {
+  background: #0ea5e9; color: #ffffff;
+  box-shadow: 0 1px 2px rgba(0,0,0,.2);
+}
+.ve-seg-btn.active.direct { background: #10b981; color: #ffffff; }
+.ve-seg-btn.active.global { background: #6366f1; color: #ffffff; }
+.ve-dev-drawer {
+  margin-top: 10px; padding-top: 10px;
+  border-top: 1px dashed var(--line-2, #353a41);
+  display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+}
+
+@media (max-width: 760px) {
+  .ve-path-card { padding: 12px; overflow-x: visible; }
+  .ve-path-flow {
+    grid-template-columns: 1fr;
+    min-width: 0;
+    gap: 10px;
+  }
+  .ve-link-mid {
+    flex-direction: row;
+    gap: 8px;
+    padding: 2px 0;
+  }
+  .ve-link-line { width: 28px; height: 2px; }
+  .ve-branch-svg { display: none; }
+}

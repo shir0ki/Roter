@@ -111,13 +111,13 @@ function createDualEnginePanel(d) {
 		cardPw.className = 've-toggle-card' + (pwOn ? ' on' : '');
 		if (dpOn) {
 			statusBadge.className = 've-badge ok';
-			statusBadge.textContent = '已选：Dnsproxy 加密 DNS（需点保存生效）';
+			statusBadge.textContent = '待生效：加密 DNS';
 		} else if (pwOn) {
 			statusBadge.className = 've-badge ok';
-			statusBadge.textContent = '已选：PassWall2 科学代理（需点保存生效）';
+			statusBadge.textContent = '待生效：PassWall2 代理';
 		} else {
 			statusBadge.className = 've-badge';
-			statusBadge.textContent = '已选：双关（系统默认直连 DNS · 需点保存）';
+			statusBadge.textContent = '待生效：系统默认直连';
 		}
 	};
 
@@ -133,14 +133,14 @@ function createDualEnginePanel(d) {
 	});
 
 	cardDp.appendChild(E('div', {}, [
-		E('strong', {}, 'Dnsproxy（加密 DNS）'),
-		E('div', { class: 've-sub' }, '本地 5453 DoH · 开启后自动拨关 PassWall2')
+		E('strong', {}, '加密 DNS (Dnsproxy)'),
+		E('div', { class: 've-sub' }, '本地 DoH 解析，与代理互斥')
 	]));
 	cardDp.appendChild(swDp.lbl);
 
 	cardPw.appendChild(E('div', {}, [
-		E('strong', {}, 'PassWall2（科学代理）'),
-		E('div', { class: 've-sub' }, 'Xray 分流代理 · 开启后自动拨关 Dnsproxy')
+		E('strong', {}, '代理加速 (PassWall2)'),
+		E('div', { class: 've-sub' }, '按规则分流，与加密 DNS 互斥')
 	]));
 	cardPw.appendChild(swPw.lbl);
 
@@ -172,7 +172,7 @@ function makePassField(val, placeholder) {
 
 return view.extend({
 	activeTab: 'campus',
-	lastHealthText: '点击「一键体检」测试网关 Ping、127.0.0.1 DNS、MIUI 204（防认证页劫持）与百度 HTTPS。',
+	lastHealthText: '点击「连通性体检」检测网关、DNS 与外网状态。',
 	pw2Panel: null,
 	pw2Conns: null,
 	connFilter: 'all',
@@ -180,6 +180,7 @@ return view.extend({
 	connAutoRefresh: false,
 	connTimer: null,
 	shuntGroup: 'DirectFront',
+	openDevKey: null,
 
 	load: function () {
 		ensureCss();
@@ -229,11 +230,11 @@ return view.extend({
 		]);
 		const uaStr = E('input', { class: 've-inp', value: c.ua3f_ua || 'FFF' });
 		const ua443 = E('select', { class: 've-sel' }, [
-			E('option', { value: '1', selected: c.ua3f_bypass443 !== '0' ? 'selected' : null }, '放行 443 HTTPS（推荐，仅改 HTTP 80）'),
-			E('option', { value: '0', selected: c.ua3f_bypass443 === '0' ? 'selected' : null }, '接管 443（易触发校园网风控）')
+			E('option', { value: '1', selected: c.ua3f_bypass443 !== '0' ? 'selected' : null }, '放行 443 HTTPS（推荐）'),
+			E('option', { value: '0', selected: c.ua3f_bypass443 === '0' ? 'selected' : null }, '接管 443')
 		]);
 
-		const uaErrPre = E('pre', { class: 've-pre' }, '展开后点击按钮拉取最近 20 条 UA3F 报错/运行日志。');
+		const uaErrPre = E('pre', { class: 've-pre' }, '点击「刷新日志」加载最近记录。');
 		const uaErrBtn = E('button', {
 			class: 'btn cbi-button',
 			style: 'margin-top:8px;',
@@ -243,7 +244,7 @@ return view.extend({
 				return callDiag('ua3f_err', '', '').then(r => { uaErrPre.textContent = (r && r.output) || '(无记录)'; })
 					.finally(() => { uaErrBtn.disabled = false; });
 			}
-		}, '刷新 UA3F 最近 20 条日志');
+		}, '刷新日志');
 
 		const ua3fBox = E('div', {
 			class: 've-ua3f-box',
@@ -255,7 +256,7 @@ return view.extend({
 				E('div', { style: 'display:grid;grid-template-columns:1fr 1fr;gap:6px;' }, [uaMode, uaStr])
 			]),
 			E('details', { class: 've-details-sm' }, [
-				E('summary', {}, '查看 UA3F 最近 20 条报错/运行日志'),
+				E('summary', {}, '查看 UA3F 日志'),
 				uaErrBtn,
 				uaErrPre
 			])
@@ -278,21 +279,21 @@ return view.extend({
 					return refresh();
 				}).finally(() => { saveCampusBtn.disabled = false; });
 			}
-		}, selMode === 'ua3f' ? '应用模式 B（内核 L3 + UA3F）' : '应用模式 A（仅原生内核，关闭 UA3F）');
+		}, '保存并应用');
 
 		const cardA = E('button', { type: 'button', class: 've-mode-card' + (selMode === 'kernel' ? ' active' : '') }, [
 			E('div', { class: 've-mode-title' }, [
-				E('span', {}, '模式 A：原生内核防检测（极速推荐）'),
-				E('span', { class: 've-badge ok' }, '零转发 · 首包秒开')
+				E('span', {}, '原生内核模式'),
+				E('span', { class: 've-badge ok' }, '推荐')
 			]),
-			E('div', { class: 've-mode-desc' }, '仅启用 fw4/nftables 内核三件套（TTL 64 + 清 SYN 时间戳 + 归零 IPID），自动关闭 UA3F，清爽无干扰。')
+			E('div', { class: 've-mode-desc' }, '仅启用 TTL 64、清除 TCP 时间戳与归零 IPID，自动关闭 UA3F，无额外转发开销。')
 		]);
 		const cardB = E('button', { type: 'button', class: 've-mode-card' + (selMode === 'ua3f' ? ' active' : '') }, [
 			E('div', { class: 've-mode-title' }, [
-				E('span', {}, '模式 B：原生内核 + UA 改写（满血防检测）'),
-				E('span', { class: 've-badge ' + (c.ua3f_running === 1 ? 'ok' : 'warn') }, c.ua3f_running === 1 ? 'UA3F 运行中' : '按需启用')
+				E('span', {}, '内核 + UA 改写'),
+				E('span', { class: 've-badge ' + (c.ua3f_running === 1 ? 'ok' : 'warn') }, c.ua3f_running === 1 ? 'UA3F 运行中' : '完整防护')
 			]),
-			E('div', { class: 've-mode-desc' }, '内核三件套 + 启动 UA3F（默认开启 443 HTTPS 放行），仅在需要深度 HTTP UA 改写时展开。')
+			E('div', { class: 've-mode-desc' }, '在内核规则基础上启用 UA3F 改写 HTTP User-Agent，默认放行 443 HTTPS。')
 		]);
 
 		const setModeUi = (m) => {
@@ -300,7 +301,7 @@ return view.extend({
 			cardA.className = 've-mode-card' + (m === 'kernel' ? ' active' : '');
 			cardB.className = 've-mode-card' + (m === 'ua3f' ? ' active' : '');
 			ua3fBox.style.display = (m === 'ua3f') ? '' : 'none';
-			saveCampusBtn.textContent = (m === 'ua3f') ? '应用模式 B（内核 L3 + UA3F）' : '应用模式 A（仅原生内核，关闭 UA3F）';
+			
 		};
 		cardA.addEventListener('click', () => setModeUi('kernel'));
 		cardB.addEventListener('click', () => setModeUi('ua3f'));
@@ -311,7 +312,7 @@ return view.extend({
 			class: 'btn cbi-button cbi-button-apply',
 			click: () => {
 				healthBtn.disabled = true;
-				healthPre.textContent = '正在执行 4 项校园网连通性体检（最多 10 秒）...';
+				healthPre.textContent = '正在检测连通性...';
 				return callHealth().then(r => {
 					const ok204 = r && r.miui_code === '204';
 					const txt = [
@@ -325,7 +326,7 @@ return view.extend({
 					healthPre.textContent = txt;
 				}).finally(() => { healthBtn.disabled = false; });
 			}
-		}, '一键体检 (204/DNS/网关)');
+		}, '连通性体检');
 
 		const reconnBtn = E('button', {
 			class: 'btn cbi-button',
@@ -336,11 +337,11 @@ return view.extend({
 					setTimeout(() => refresh(), 3500);
 				}).finally(() => { reconnBtn.disabled = false; });
 			}
-		}, '一键重连 WAN (换新 IP)');
+		}, '重连 WAN');
 
 		// Watchdog
 		const wdOn = c.wd_enabled === 1;
-		const wdLogPre = E('pre', { class: 've-pre' }, '展开后点击按钮拉取 /tmp/campus-watchdog.log 最近 50 条记录。');
+		const wdLogPre = E('pre', { class: 've-pre' }, '点击「刷新日志」加载最近记录。');
 		const wdToggleBtn = E('button', {
 			class: 'btn cbi-button ' + (wdOn ? '' : 'cbi-button-apply'),
 			click: () => {
@@ -355,19 +356,19 @@ return view.extend({
 			style: 'margin-top:8px;',
 			click: () => {
 				wdLogBtn.disabled = true;
-				wdLogPre.textContent = '读取 /tmp/campus-watchdog.log 中...';
+				wdLogPre.textContent = '读取日志中...';
 				return callDiag('watchdog_log', '', '').then(r => { wdLogPre.textContent = (r && r.output) || '(无记录)'; })
 					.finally(() => { wdLogBtn.disabled = false; });
 			}
-		}, '刷新 /tmp/campus-watchdog.log');
+		}, '刷新日志');
 
 		const wdBadgeCls = c.wd_mode === 'missing' ? '' : (wdOn ? 'ok' : 'warn');
-		const wdBadgeTxt = c.wd_mode === 'missing' ? '未检测到看门狗' : (wdOn ? ('运行中 · ' + c.wd_mode) : '已暂停');
+		const wdBadgeTxt = c.wd_mode === 'missing' ? '未安装' : (wdOn ? ('运行中 · ' + c.wd_mode) : '已暂停');
 
 		// Collapsed Advanced Low-Level Spoofing (<details>)
 		const hnatSel = E('select', { class: 've-sel' }, [
-			E('option', { value: '0', selected: !hnatOn ? 'selected' : null }, '关闭 MTK HNAT（校园网推荐）'),
-			E('option', { value: '1', selected: hnatOn ? 'selected' : null }, '开启 MTK HNAT 硬件加速')
+			E('option', { value: '0', selected: !hnatOn ? 'selected' : null }, '关闭（校园网推荐）'),
+			E('option', { value: '1', selected: hnatOn ? 'selected' : null }, '开启硬件加速')
 		]);
 		const swSel = E('select', { class: 've-sel' }, [
 			E('option', { value: '0', selected: c.flow_sw !== '1' ? 'selected' : null }, '关闭软件分流'),
@@ -377,7 +378,7 @@ return view.extend({
 			E('option', { value: '1', selected: c.fullcone === '1' ? 'selected' : null }, '开启 FullCone NAT'),
 			E('option', { value: '0', selected: c.fullcone !== '1' ? 'selected' : null }, '关闭')
 		]);
-		const wanMac = E('input', { class: 've-inp', value: c.wan_mac || '', placeholder: '例如 AA:BB:CC:DD:EE:FF' });
+		const wanMac = E('input', { class: 've-inp', value: c.wan_mac || '', placeholder: '例如 AA:BB:CC:DD:EE:FF（留空恢复默认）' });
 		const wanHost = E('select', { class: 've-sel' }, [
 			E('option', { value: '*', selected: c.wan_hostname === '*' ? 'selected' : null }, '隐藏设备名 (hostname=*)'),
 			E('option', { value: 'OpenWrt', selected: c.wan_hostname !== '*' ? 'selected' : null }, '默认不隐藏')
@@ -407,7 +408,7 @@ return view.extend({
 					.then(r => { ui.addNotification(null, E('p', (r && r.message) || '已保存'), 'info'); setTimeout(() => refresh(), 2000); })
 					.finally(() => { saveMacBtn.disabled = false; });
 			}
-		}, '保存 WAN 伪装 (ifup wan)');
+		}, '保存并重连 WAN');
 
 		return E('div', { class: 've-wrap' }, [
 			// Section 1: Dual-Mode Anti-Detection
@@ -415,9 +416,9 @@ return view.extend({
 				E('div', { class: 've-head' }, [
 					E('div', {}, [
 						E('div', { class: 've-title' }, '校园网防检测模式'),
-						E('div', { class: 've-sub' }, '直写 /etc/nftables.d/90-campus-ttl.nft（跳过 UA3F 内置 L3，避免缺 kmod-nft-queue 崩溃）')
+						E('div', { class: 've-sub' }, '按需选择防检测强度，内核规则实时生效')
 					]),
-					E('span', { class: 've-badge ok' }, c.campus_mode === 'ua3f' ? '当前：模式 B (+UA3F)' : '当前：模式 A (原生极速)')
+					E('span', { class: 've-badge ok' }, c.campus_mode === 'ua3f' ? '内核 + UA3F' : '原生内核')
 				]),
 				E('div', { class: 've-mode-grid' }, [cardA, cardB]),
 				E('div', { class: 've-row' }, [
@@ -447,7 +448,7 @@ return view.extend({
 				E('div', { class: 've-card' }, [
 					E('div', { class: 've-head' }, [
 						E('div', {}, [
-							E('div', { class: 've-title' }, '校园网一键急救'),
+							E('div', { class: 've-title' }, '连通性体检与重连'),
 							E('div', { class: 've-sub' }, 'WAN: ' + (s.wan_ip || '--') + ' · 在线: ' + fmtUptime(s.wan_uptime))
 						]),
 						E('div', { class: 've-actions', style: 'margin-top:0;' }, [healthBtn, reconnBtn])
@@ -458,16 +459,16 @@ return view.extend({
 				E('div', { class: 've-card' }, [
 					E('div', { class: 've-head' }, [
 						E('div', {}, [
-							E('div', { class: 've-title' }, '黑洞看门狗 (Campus Watchdog)'),
-							E('div', { class: 've-sub' }, '检测断网黑洞自动重连换 IP · 日志 /tmp/campus-watchdog.log')
+							E('div', { class: 've-title' }, '断网看门狗'),
+							E('div', { class: 've-sub' }, '检测到断网异常时自动重连 WAN')
 						]),
 						E('span', { class: 've-badge ' + wdBadgeCls }, wdBadgeTxt)
 					]),
-					E('div', { class: 've-row' }, [E('div', { class: 've-lbl' }, '累计触发重连'), E('div', { class: 've-mono' }, String(c.wd_reconn_cnt || 0) + ' 次 (ACTION:)')]),
+					E('div', { class: 've-row' }, [E('div', { class: 've-lbl' }, '累计触发重连'), E('div', { class: 've-mono' }, String(c.wd_reconn_cnt || 0) + ' 次')]),
 					E('div', { class: 've-row' }, [E('div', { class: 've-lbl' }, '最近一次记录'), E('div', { class: 've-mono', style: 'word-break:break-all;' }, c.wd_last_event || '暂无黑洞记录')]),
 					E('div', { class: 've-actions', style: 'margin-top:6px;' }, [wdToggleBtn]),
 					E('details', { class: 've-details-sm' }, [
-						E('summary', {}, '查看 /tmp/campus-watchdog.log'),
+						E('summary', {}, '查看看门狗日志'),
 						wdLogBtn,
 						wdLogPre
 					])
@@ -476,10 +477,10 @@ return view.extend({
 
 			// Section 3: Collapsed Low-Level Spoofing (<details>)
 			E('details', { class: 've-details' }, [
-				E('summary', {}, '高级底层伪装（MTK HNAT / FullCone / WAN MAC 克隆 / Hostname / DHCP ClientID） · 当前 HNAT: ' + (c.hnat_hook || 'unknown') + ' · ClientID: ' + cidVal),
+				E('summary', {}, '高级网络与伪装（HNAT / MAC / DHCP） · HNAT: ' + (c.hnat_hook || 'unknown') + ' · ClientID: ' + cidVal),
 				E('div', { class: 've-details-inner ve-grid' }, [
 					E('div', {}, [
-						E('div', { class: 've-warn-box' }, '校园网开启 MTK HNAT 可能导致 1–2 分钟断网检测；保存同步持久化 mtkhnat.global.enable。'),
+						E('div', { class: 've-warn-box' }, '校园网环境建议关闭 HNAT，避免触发防共享检测。'),
 						E('div', { class: 've-row' }, [E('div', { class: 've-lbl' }, 'MTK HNAT'), hnatSel]),
 						E('div', { class: 've-row' }, [E('div', { class: 've-lbl' }, '软件分流'), swSel]),
 						E('div', { class: 've-row' }, [E('div', { class: 've-lbl' }, 'FullCone NAT'), fcSel]),
@@ -490,6 +491,121 @@ return view.extend({
 						E('div', { class: 've-row' }, [E('div', { class: 've-lbl' }, 'DHCP Hostname'), wanHost]),
 						E('div', { class: 've-row' }, [E('div', { class: 've-lbl' }, 'DHCP ClientID'), wanCid]),
 						E('div', { class: 've-actions' }, [saveMacBtn])
+					])
+				])
+			])
+		]);
+	},
+
+	renderNetworkPath: function (data, panel) {
+		const s = (data && data.summary) || {};
+		const c = (data && data.campus) || {};
+		const d = (data && data.dns) || {};
+		const nodes = Array.isArray(d.pw_nodes) ? d.pw_nodes : [];
+		const devices = Array.isArray(panel.devices) ? panel.devices : [];
+		const counts = panel.counts || {};
+
+		const pwOn = d.pw_enabled === '1';
+		const dpOn = d.dp_running === 1 || d.dp_enabled === '1';
+		const activeNode = nodes.find(n => n.id === d.pw_node);
+		const nodeName = activeNode ? (activeNode.remarks || activeNode.id) : (d.pw_node && d.pw_node !== 'nil' ? d.pw_node : '未选择节点');
+
+		const onlineDevs = devices.filter(x => x.online === 1);
+		const directCnt = onlineDevs.filter(x => x.mode === 'direct').length;
+		const globalCnt = onlineDevs.filter(x => x.mode === 'global').length;
+		const shuntCnt = onlineDevs.filter(x => x.mode === 'shunt').length;
+		const proxyCnt = shuntCnt + globalCnt;
+
+		const mkDots = (n, cls) => {
+			const cap = Math.min(Math.max(n, 0), 10);
+			const arr = [];
+			for (let i = 0; i < cap; i++) arr.push(E('span', { class: 've-dot ' + cls }));
+			if (cap === 0) arr.push(E('span', { class: 've-dot gray' }));
+			return E('span', { class: 've-dots' }, arr);
+		};
+
+		const svgNS = 'http://www.w3.org/2000/svg';
+		const svg = document.createElementNS(svgNS, 'svg');
+		svg.setAttribute('class', 've-branch-svg');
+		svg.setAttribute('viewBox', '0 0 64 148');
+		const pTop = document.createElementNS(svgNS, 'path');
+		pTop.setAttribute('d', 'M 0 74 C 28 74, 30 34, 64 34');
+		pTop.setAttribute('fill', 'none');
+		pTop.setAttribute('stroke', pwOn ? '#3b82f6' : 'var(--line-2, #6b7280)');
+		pTop.setAttribute('stroke-width', pwOn ? '2' : '1.5');
+		if (!pwOn) pTop.setAttribute('stroke-dasharray', '4 4');
+		const pBot = document.createElementNS(svgNS, 'path');
+		pBot.setAttribute('d', 'M 0 74 C 28 74, 30 114, 64 114');
+		pBot.setAttribute('fill', 'none');
+		pBot.setAttribute('stroke', '#10b981');
+		pBot.setAttribute('stroke-width', '2');
+		svg.appendChild(pTop);
+		svg.appendChild(pBot);
+
+		const wanDnsTxt = pwOn ? 'PassWall2 内置分流 DNS' : (dpOn ? 'Dnsproxy DoH (#5453)' : '网关 ' + (s.wan_gw || '--'));
+		const campusTag = c.campus_mode === 'ua3f' ? 'L3 + UA3F' : '原生极速 L3';
+
+		return E('div', { class: 've-path-card' }, [
+			E('div', { class: 've-head', style: 'margin-bottom:8px;' }, [
+				E('div', { class: 've-title' }, '网络路径'),
+				E('span', { class: 've-badge ' + (pwOn ? 'info' : 'ok') },
+					pwOn ? ('科学分流中 · ' + nodeName) : (dpOn ? '加密 DoH 直连' : '默认直连模式'))
+			]),
+			E('div', { class: 've-path-flow' }, [
+				// Left Node: Internet / Campus WAN
+				E('div', { class: 've-node' }, [
+					E('div', { class: 've-node-ico' }, '🌐'),
+					E('div', {}, [
+						E('div', { class: 've-sub', style: 'margin-top:0;' }, '互联网 / 校园网'),
+						E('div', { class: 've-node-title ve-mono' }, s.wan_ip || '--'),
+						E('div', { class: 've-node-sub' }, wanDnsTxt)
+					])
+				]),
+
+				// Horizontal Link Left -> Center
+				E('div', { class: 've-link-mid' }, [
+					E('div', { class: 've-link-meta' }, campusTag),
+					E('div', { class: 've-link-line' }),
+					E('div', { class: 've-link-meta' }, 'eth0 · WAN')
+				]),
+
+				// Center Hero Node: Router
+				E('div', { class: 've-node hero' }, [
+					E('div', { class: 've-node-ico lime' }, '⚡'),
+					E('div', {}, [
+						E('div', { class: 've-sub', style: 'margin-top:0;' }, '本机路由'),
+						E('div', { class: 've-node-title' }, s.router_model || s.router_hostname || 'OpenWrt Router'),
+						E('div', { class: 've-node-sub' }, (s.lan_ip || '--') + ' · 已运行 ' + fmtUptime(s.wan_uptime))
+					])
+				]),
+
+				// Smooth Bezier Branch SVG
+				svg,
+
+				// Right 2 Branches (Upper: Proxy Path / Lower: Direct Path)
+				E('div', { class: 've-branches' }, [
+					E('div', { class: 've-branch-box ' + (pwOn ? 'active-proxy' : 'dashed') }, [
+						E('div', {}, [
+							E('span', { class: 've-node-tag ' + (pwOn ? 'proxy' : 'off') }, pwOn ? '代理链路' : '代理已暂停'),
+							E('span', { class: 've-sub', style: 'margin-left:6px;' }, pwOn ? 'PassWall2' : '已关闭')
+						]),
+						E('div', { class: 've-node-title' }, pwOn ? nodeName : '未启用代理节点'),
+						E('div', { class: 've-dots-line' }, [
+							mkDots(pwOn ? proxyCnt : 0, 'blue'),
+							E('span', {}, pwOn ? (shuntCnt + ' 台分流 · ' + globalCnt + ' 台全局代理') : '全部终端走直连')
+						])
+					]),
+
+					E('div', { class: 've-branch-box active-direct' }, [
+						E('div', {}, [
+							E('span', { class: 've-node-tag direct' }, '直连链路'),
+							panel.wifi_freq_5g ? E('span', { class: 've-sub', style: 'margin-left:6px;' }, '5G ' + panel.wifi_freq_5g + 'MHz') : ''
+						]),
+						E('div', { class: 've-node-title' }, dpOn ? '加密 DNS 直连' : '默认直连'),
+						E('div', { class: 've-dots-line' }, [
+							mkDots(counts.online || onlineDevs.length, 'green'),
+							E('span', {}, '在线 ' + (counts.online || 0) + ' 台（活跃 ' + (counts.active || 0) + ' · 强制直连 ' + directCnt + ' 台）')
+						])
 					])
 				])
 			])
@@ -537,64 +653,119 @@ return view.extend({
 			}
 		}, '保存并应用');
 
-		// 2. MTK 3-in-1 Real Device Table + PassWall2 Per-Device ACL
+		// 2. Fig1-Style Sleek Device Shunt Cards + [分流 | 直连 | 全局] + 详情 Drawer
 		const devRows = devices.length ? devices.map(dev => {
-			const modeSel = E('select', { class: 've-sel', style: 'width:auto;min-width:104px;' }, [
-				E('option', { value: 'default', selected: dev.mode === 'default' ? 'selected' : null }, '跟随默认'),
-				E('option', { value: 'direct', selected: dev.mode === 'direct' ? 'selected' : null }, '强制直连'),
-				E('option', { value: 'proxy', selected: dev.mode === 'proxy' ? 'selected' : null }, '指定代理')
-			]);
-			const nOpts = [E('option', { value: 'default', selected: dev.node === 'default' ? 'selected' : null }, '全局默认节点')];
-			nodes.forEach(n => nOpts.push(E('option', { value: n.id, selected: dev.node === n.id ? 'selected' : null }, n.remarks || n.id)));
-			const nodeSel = E('select', { class: 've-sel', style: 'width:auto;max-width:145px;' }, nOpts);
+			const devKey = dev.rule_id || dev.ip || dev.mac || dev.hostname;
+			const isOpen = this.openDevKey === devKey;
+
+			const nOpts = [E('option', { value: 'default', selected: dev.node === 'default' ? 'selected' : null }, '跟随全局默认（分流）')];
+			nodes.forEach(n => {
+				const tag = n.protocol === '_shunt' ? '[分流] ' : '[代理] ';
+				nOpts.push(E('option', { value: n.id, selected: dev.node === n.id ? 'selected' : null }, tag + (n.remarks || n.id)));
+			});
+			const nodeSel = E('select', { class: 've-sel', style: 'width:auto;min-width:160px;' }, nOpts);
 			const tcpChk = E('input', { type: 'checkbox', checked: dev.tcp_on ? 'checked' : null });
 			const udpChk = E('input', { type: 'checkbox', checked: dev.udp_on ? 'checked' : null });
 
-			const applyBtn = E('button', {
+			const submitAcl = (nextMode, btnEl) => {
+				if (btnEl) btnEl.disabled = true;
+				return callSetPw2Acl(
+					dev.rule_id || '',
+					dev.remarks || dev.hostname || dev.ip,
+					dev.ip || dev.mac || '',
+					nextMode,
+					nodeSel.value,
+					tcpChk.checked ? '1' : '0',
+					udpChk.checked ? '1' : '0'
+				).then(r => {
+					ui.addNotification(null, E('p', (r && r.message) || '已保存设备分流策略'), 'info');
+					return refresh();
+				}).finally(() => { if (btnEl) btnEl.disabled = false; });
+			};
+
+			const mkSeg = (mVal, lbl, extraCls) => {
+				const isAct = dev.mode === mVal;
+				const b = E('button', {
+					type: 'button',
+					class: 've-seg-btn' + (isAct ? (' active ' + (extraCls || '')) : ''),
+					click: () => {
+						if (isAct) return;
+						return submitAcl(mVal, b);
+					}
+				}, lbl);
+				return b;
+			};
+
+			const saveDetailBtn = E('button', {
+				type: 'button',
 				class: 'btn cbi-button cbi-button-apply',
 				click: () => {
-					applyBtn.disabled = true;
-					return callSetPw2Acl(
-						dev.rule_id || '',
-						dev.remarks || dev.hostname || dev.ip,
-						dev.ip || dev.mac || '',
-						modeSel.value,
-						nodeSel.value,
-						tcpChk.checked ? '1' : '0',
-						udpChk.checked ? '1' : '0'
-					).then(r => { ui.addNotification(null, E('p', (r && r.message) || '已保存'), 'info'); return refresh(); })
-						.finally(() => { applyBtn.disabled = false; });
+					const selObj = nodes.find(n => n.id === nodeSel.value);
+					const nextM = (nodeSel.value === 'default' || (selObj && selObj.protocol === '_shunt')) ? 'shunt' : 'global';
+					return submitAcl(nextM, saveDetailBtn);
 				}
-			}, '应用');
+			}, '保存节点与协议');
+
+			const drawerEl = E('div', {
+				class: 've-dev-drawer',
+				style: isOpen ? '' : 'display:none;'
+			}, [
+				E('div', { style: 'display:flex;align-items:center;gap:10px;flex-wrap:wrap;' }, [
+					E('span', { class: 've-lbl' }, '指定节点'),
+					nodeSel,
+					E('label', { class: 've-lbl', style: 'display:inline-flex;align-items:center;gap:4px;cursor:pointer;' }, [tcpChk, '代理 TCP']),
+					E('label', { class: 've-lbl', style: 'display:inline-flex;align-items:center;gap:4px;cursor:pointer;' }, [udpChk, '代理 UDP'])
+				]),
+				saveDetailBtn
+			]);
+
+			const detailBtn = E('button', {
+				type: 'button',
+				class: 'btn cbi-button',
+				click: () => {
+					const nowHidden = drawerEl.style.display === 'none';
+					drawerEl.style.display = nowHidden ? '' : 'none';
+					detailBtn.textContent = nowHidden ? '收起' : '详情';
+					this.openDevKey = nowHidden ? devKey : null;
+				}
+			}, isOpen ? '收起' : '详情');
 
 			const stCls = dev.state === 'active' ? 'ok' : (dev.state === 'stale' ? 'warn' : '');
-			const stLbl = dev.state === 'active' ? '实时活跃' : (dev.state === 'stale' ? '休眠' : '离线规则');
-			const wifiMeta = dev.wifi_band
-				? (dev.wifi_band + (dev.wifi_freq ? ' ' + dev.wifi_freq + 'MHz' : '') + (dev.wifi_mlo ? ' · MLO' : '') + ' · ↓' + fmtBytes(dev.rx_bytes) + ' ↑' + fmtBytes(dev.tx_bytes))
+			const stLbl = dev.state === 'active' ? '活跃' : (dev.state === 'stale' ? '休眠' : '离线');
+			const metaParts = [];
+			if (dev.wifi_band) metaParts.push(dev.wifi_band + (dev.wifi_freq ? ' ' + dev.wifi_freq + 'MHz' : ''));
+			if (dev.ip) metaParts.push(dev.ip);
+			if (dev.mac) metaParts.push(dev.mac);
+			const rateTxt = (dev.rx_bytes > 0 || dev.tx_bytes > 0)
+				? ('↓ ' + fmtBytes(dev.rx_bytes) + '  ↑ ' + fmtBytes(dev.tx_bytes))
 				: '';
 
-			return E('div', { class: 've-dev-row' }, [
-				E('div', {}, [
-					E('div', { style: 'display:flex;align-items:center;gap:6px;flex-wrap:wrap;' }, [
-						E('strong', {}, dev.remarks || dev.hostname || '--'),
-						E('span', { class: 've-badge ' + stCls }, stLbl),
-						dev.wifi_band ? E('span', { class: 've-badge info' }, dev.wifi_band + (dev.wifi_mlo ? ' MLO' : '')) : ''
+			return E('div', { class: 've-dev-card' }, [
+				E('div', { class: 've-dev-main' }, [
+					E('div', { class: 've-dev-info' }, [
+						E('div', { class: 've-dev-name-row' }, [
+							E('span', { class: 've-dev-name' }, dev.remarks || dev.hostname || '--'),
+							E('span', { class: 've-badge ' + stCls }, stLbl),
+							dev.wifi_band ? E('span', { class: 've-badge info' }, dev.wifi_band + (dev.wifi_mlo ? ' MLO' : '')) : ''
+						]),
+						E('div', { class: 've-sub ve-mono', style: 'margin-top:4px;' }, metaParts.join(' · ') || '--')
 					]),
-					E('div', { class: 've-sub ve-mono' }, (dev.ip || '--') + (dev.mac ? ' · ' + dev.mac : '')),
-					wifiMeta ? E('div', { class: 've-sub ve-mono' }, wifiMeta) : ''
+					E('div', { class: 've-dev-right' }, [
+						rateTxt ? E('span', { class: 've-dev-rate' }, rateTxt) : '',
+						E('div', { class: 've-seg' }, [
+							mkSeg('shunt', '分流', ''),
+							mkSeg('direct', '直连', 'direct'),
+							mkSeg('global', '全局', 'global')
+						]),
+						detailBtn
+					])
 				]),
-				E('div', { class: 've-dev-ctrl' }, [
-					modeSel,
-					nodeSel,
-					E('label', { class: 've-lbl', style: 'display:inline-flex;align-items:center;gap:3px;cursor:pointer;' }, [tcpChk, 'TCP']),
-					E('label', { class: 've-lbl', style: 'display:inline-flex;align-items:center;gap:3px;cursor:pointer;' }, [udpChk, 'UDP']),
-					applyBtn
-				])
+				drawerEl
 			]);
 		}) : [E('div', { class: 've-sub' }, '暂无活跃设备或 PassWall2 ACL 规则')];
 
 		// 3. Domain Shunt Rules
-		const quickDom = E('input', { class: 've-inp', placeholder: '输入域名（自动补 domain: 前缀并去重），如 openai.com' });
+		const quickDom = E('input', { class: 've-inp', placeholder: '输入域名，例如 openai.com' });
 		const addDirectBtn = E('button', {
 			class: 'btn cbi-button',
 			click: () => {
@@ -604,7 +775,7 @@ return view.extend({
 					.then(r => { ui.addNotification(null, E('p', (r && r.message) || '已加入 DirectFront'), 'info'); return refresh(); })
 					.finally(() => { addDirectBtn.disabled = false; });
 			}
-		}, '强制直连 (DirectFront)');
+		}, '加入直连');
 		const addProxyBtn = E('button', {
 			class: 'btn cbi-button cbi-button-apply',
 			click: () => {
@@ -614,7 +785,7 @@ return view.extend({
 					.then(r => { ui.addNotification(null, E('p', (r && r.message) || '已加入 ProxyFront'), 'info'); return refresh(); })
 					.finally(() => { addProxyBtn.disabled = false; });
 			}
-		}, '强制代理 (ProxyFront)');
+		}, '加入代理');
 
 		const groupNames = ['DirectFront', 'ProxyFront', 'DirectGame', 'ProxyGame'];
 		const groupSel = E('select', {
@@ -660,7 +831,7 @@ return view.extend({
 			if (!filtered.length) {
 				connTbody.appendChild(E('tr', {}, [
 					E('td', { colspan: '6', style: 'text-align:center;padding:18px;color:var(--text-2);' },
-						logOn ? '暂无匹配的连接日志（可点击刷新或开启 3 秒自动刷新）' : '尚未开启 Xray 访问日志，请先点击上方「开启 Xray 访问日志」按钮')
+						logOn ? '暂无匹配记录' : '未开启访问日志，请点击上方「开启日志」')
 				]));
 				return;
 			}
@@ -713,7 +884,7 @@ return view.extend({
 					.then(r => { ui.addNotification(null, E('p', (r && r.message) || '已切换日志'), 'info'); return refresh(); })
 					.finally(() => { logBtn.disabled = false; });
 			}
-		}, logOn ? '关闭 Xray 日志（省内存）' : '开启 Xray 访问日志');
+		}, logOn ? '关闭日志' : '开启日志');
 
 		const autoBtn = E('button', {
 			class: 'btn cbi-button ' + (this.connAutoRefresh ? 'cbi-button-apply' : ''),
@@ -763,12 +934,15 @@ return view.extend({
 			(panel.wifi_freq_5g ? ' · 5G ' + panel.wifi_freq_5g + 'MHz' : '');
 
 		return E('div', { class: 've-wrap' }, [
+			// 0. Vantage-Native Network & Shunt Path Topology (Fig2 fused into Fig3)
+			this.renderNetworkPath(data, panel),
+
 			// 1. Dual Engine Toggles & PassWall2 Node
 			E('div', { class: 've-card' }, [
 				E('div', { class: 've-head' }, [
 					E('div', {}, [
-						E('div', { class: 've-title' }, '代理与加密 DNS 总开关（双独立互斥 · 需点保存）'),
-						E('div', { class: 've-sub' }, '拨开其一自动拨关另一项；可同时关闭恢复系统默认直连 DNS')
+						E('div', { class: 've-title' }, '服务开关与全局节点'),
+						E('div', { class: 've-sub' }, '加密 DNS 与代理互斥，切换后点击「保存并应用」生效')
 					]),
 					E('span', { class: 've-badge ' + (d.pw_enabled === '1' ? 'ok' : '') }, d.pw_enabled === '1' ? 'PassWall2 运行中' : (d.dp_running === 1 ? 'Dnsproxy 运行中' : '双关直连'))
 				]),
@@ -777,39 +951,38 @@ return view.extend({
 				E('div', { class: 've-actions' }, [savePwBtn])
 			]),
 
-			// 2 & 3. MTK 3-in-1 Device Table + Domain Shunt Rules
-			E('div', { class: 've-grid' }, [
-				E('div', { class: 've-card' }, [
-					E('div', { class: 've-head' }, [
-						E('div', {}, [
-							E('div', { class: 've-title' }, 'MTK 真实设备表 & 每台设备分流策略'),
-							E('div', { class: 've-sub' }, '融合 ip neigh + dhcp.leases + hostapd（支持 Wi-Fi 7 MLO 双 MAC 匹配）')
-						]),
-						E('span', { class: 've-badge ok' }, devSummary)
+			// 2. Fig1-Style Full-Width Device & Per-Device Shunt Strategy
+			E('div', { class: 've-card' }, [
+				E('div', { class: 've-head' }, [
+					E('div', {}, [
+						E('div', { class: 've-title' }, '设备分流策略'),
+						E('div', { class: 've-sub' }, '按终端设置「分流 / 直连 / 全局」，点「详情」可指定节点与协议')
 					]),
-					E('div', { style: 'max-height:400px;overflow-y:auto;' }, devRows)
+					E('span', { class: 've-badge info' }, devSummary)
 				]),
+				E('div', {}, devRows)
+			]),
 
-				E('div', { class: 've-card' }, [
-					E('div', { class: 've-head' }, [
-						E('div', {}, [
-							E('div', { class: 've-title' }, '域名快捷分流 (Shunt Rules)'),
-							E('div', { class: 've-sub' }, '直写 DirectFront / ProxyFront / DirectGame / ProxyGame 的 domain_list')
-						]),
-						groupSel
+			// 3. Domain Shunt Rules
+			E('div', { class: 've-card' }, [
+				E('div', { class: 've-head' }, [
+					E('div', {}, [
+						E('div', { class: 've-title' }, '域名分流规则'),
+						E('div', { class: 've-sub' }, '快速将域名加入对应分流分组')
 					]),
-					E('div', { style: 'margin-bottom:8px;' }, quickDom),
-					E('div', { class: 've-actions', style: 'margin-top:0;margin-bottom:10px;' }, [addDirectBtn, addProxyBtn, addToCurBtn]),
-					E('div', { class: 've-shunt-list' }, shuntRows)
-				])
+					groupSel
+				]),
+				E('div', { style: 'margin-bottom:8px;' }, quickDom),
+				E('div', { class: 've-actions', style: 'margin-top:0;margin-bottom:10px;' }, [addDirectBtn, addProxyBtn, addToCurBtn]),
+				E('div', { class: 've-shunt-list' }, shuntRows)
 			]),
 
 			// 4. Live Clash-Style Connection Stream
 			E('div', { class: 've-card' }, [
 				E('div', { class: 've-head' }, [
 					E('div', {}, [
-						E('div', { class: 've-title' }, '类 Clash 实时连接流 (Xray 日志解析)'),
-						E('div', { class: 've-sub' }, '解析最近 100 条 Xray 访问日志 · 自动反查 DHCP 设备名 · 一键拉直连/拉代理')
+						E('div', { class: 've-title' }, '实时连接'),
+						E('div', { class: 've-sub' }, '最近 100 条访问记录，可直接将域名加入直连或代理')
 					]),
 					E('div', { class: 've-chip-row' }, [
 						logBtn,
@@ -860,7 +1033,7 @@ return view.extend({
 			E('option', { value: '1', selected: d.allservers === '1' ? 'selected' : null }, '开启并发竞速 (allservers=1)')
 		]);
 		const testDom = E('input', { class: 've-inp', value: 'www.baidu.com' });
-		const testOut = E('pre', { class: 've-pre' }, '点击「一键 DNS 测速」验证本地 127.0.0.1 解析耗时与结果。');
+		const testOut = E('pre', { class: 've-pre' }, '点击「DNS 测速」查看本地解析耗时。');
 
 		const saveDpBtn = E('button', {
 			class: 'btn cbi-button cbi-button-apply',
@@ -894,11 +1067,11 @@ return view.extend({
 					testOut.textContent = ((r && r.ok) ? '[解析成功] ' : '[解析失败/超时] ') + '耗时: ' + (r && r.ms !== undefined ? r.ms : '--') + ' ms\n' + ((r && r.output) || '(无输出)');
 				}).finally(() => { testBtn.disabled = false; });
 			}
-		}, '一键 DNS 测速');
+		}, 'DNS 测速');
 
 		// 2. Custom Hosts
 		const hName = E('input', { class: 've-inp', placeholder: '域名，如 nas.home' });
-		const hIp = E('input', { class: 've-inp', placeholder: 'IP，如 192.168.8.10' });
+		const hIp = E('input', { class: 've-inp', placeholder: 'IP，如 192.168.1.10' });
 		const addHostBtn = E('button', {
 			class: 'btn cbi-button cbi-button-apply',
 			click: () => {
@@ -941,11 +1114,11 @@ return view.extend({
 		return E('div', { class: 've-grid' }, [
 			E('div', { class: 've-card' }, [
 				E('div', { class: 've-head' }, [
-					E('div', { class: 've-title' }, 'Dnsproxy + Dnsmasq 联动（防断网保护）'),
+					E('div', { class: 've-title' }, 'DNS 设置'),
 					E('span', { class: 've-badge ' + (d.dp_running === 1 ? 'ok' : '') }, d.dp_running === 1 ? 'dnsproxy 运行中' : '已停用')
 				]),
 				dualNet.node,
-				E('div', { class: 've-warn-box' }, '开启后会先验证 dnsproxy 进程存活再切 dnsmasq noresolv=1（当前 noresolv=' + (d.noresolv || '0') + ' · allservers=' + (d.allservers || '0') + '）。'),
+				E('div', { class: 've-warn-box' }, '当前状态：noresolv=' + (d.noresolv || '0') + ' · allservers=' + (d.allservers || '0') + '（启用加密 DNS 时会自动验证进程存活）'),
 				E('div', { class: 've-row' }, [E('div', { class: 've-lbl' }, 'DoH 上游'), dpUp]),
 				E('div', { class: 've-row' }, [E('div', { class: 've-lbl' }, 'Bootstrap'), dpBoot]),
 				E('div', { class: 've-row' }, [E('div', { class: 've-lbl' }, 'AAAA 过滤'), dpAaaa]),
@@ -957,13 +1130,13 @@ return view.extend({
 
 			E('div', { class: 've-wrap' }, [
 				E('div', { class: 've-card' }, [
-					E('div', { class: 've-head' }, [E('div', { class: 've-title' }, '自定义 Hosts (Dnsmasq)')]),
+					E('div', { class: 've-head' }, [E('div', { class: 've-title' }, '自定义 Hosts')]),
 					E('div', { style: 'display:grid;grid-template-columns:1fr 1fr auto;gap:6px;margin-bottom:10px;' }, [hName, hIp, addHostBtn]),
 					E('div', {}, hostRows)
 				]),
 
 				E('div', { class: 've-card' }, [
-					E('div', { class: 've-head' }, [E('div', { class: 've-title' }, '端口转发 & UPnP')]),
+					E('div', { class: 've-head' }, [E('div', { class: 've-title' }, '端口转发与 UPnP')]),
 					E('div', { style: 'display:grid;grid-template-columns:1fr 84px 1fr auto;gap:6px;margin-bottom:10px;' }, [
 						pfName, pfExt, pfIp,
 						E('button', {
@@ -1012,7 +1185,7 @@ return view.extend({
 					.then(r => { ui.addNotification(null, E('p', (r && r.message) || '已切换 2.4G'), 'info'); return refresh(); })
 					.finally(() => { quick24Btn.disabled = false; });
 			}
-		}, is24On ? '点击关闭 2.4G' : '一键开启 2.4G（配智能家居）');
+		}, is24On ? '关闭 2.4G' : '开启 2.4G');
 
 		const saveWifiBtn = E('button', {
 			class: 'btn cbi-button cbi-button-apply',
@@ -1055,12 +1228,12 @@ return view.extend({
 					.then(r => { ui.addNotification(null, E('p', (r && r.message) || '已切换'), 'info'); return refresh(); })
 					.finally(() => { ledBtn.disabled = false; });
 			}
-		}, d.led_on === 1 ? '熄灭指示灯 (宿舍关灯)' : '点亮指示灯 (blue:status)');
+		}, d.led_on === 1 ? '关闭指示灯' : '开启指示灯');
 
 		// 3. Bottom Compact Ops Bar: SSH-less Diag + Export UCI Backup
 		const diagTarget = E('input', { class: 've-inp', value: '223.5.5.5', placeholder: '目标 IP/域名' });
 		const logFilter = E('input', { class: 've-inp', value: '', placeholder: '日志过滤：passwall2 / dnsproxy / ua3f' });
-		const diagOut = E('pre', { class: 've-pre' }, '默认诊断目标 223.5.5.5（免代理不卡超时）。');
+		const diagOut = E('pre', { class: 've-pre' }, '选择下方操作开始诊断。');
 		const diagBtns = [];
 		const runDiag = (kind) => {
 			diagBtns.forEach(b => { b.disabled = true; });
@@ -1086,24 +1259,25 @@ return view.extend({
 					const a = document.createElement('a');
 					const dt = new Date().toISOString().slice(0, 10).replace(/-/g, '');
 					a.href = url;
-					a.download = 'gl-mt3600be-uci-backup-' + dt + '.txt';
+					const hostSlug = ((data && data.summary && data.summary.router_hostname) || 'openwrt').replace(/[^a-zA-Z0-9._-]/g, '-');
+					a.download = hostSlug + '-uci-backup-' + dt + '.txt';
 					document.body.appendChild(a);
 					a.click();
 					a.remove();
 					setTimeout(() => URL.revokeObjectURL(url), 1000);
-					ui.addNotification(null, E('p', '已导出 7 份关键 UCI 配置备份文件（含 passwall2）'), 'info');
+					ui.addNotification(null, E('p', '配置备份已导出'), 'info');
 				}).finally(() => { exportBtn.disabled = false; });
 			}
-		}, '导出 UCI 备份 (.txt)');
+		}, '导出配置备份');
 
 		return E('div', { class: 've-wrap' }, [
 			E('div', { class: 've-grid' }, [
 				E('div', { class: 've-card' }, [
-					E('div', { class: 've-head' }, [E('div', { class: 've-title' }, 'MTWiFi 速配 (MT7993)')]),
+					E('div', { class: 've-head' }, [E('div', { class: 've-title' }, '无线网络 (Wi-Fi)')]),
 					E('div', { class: 've-big-toggle' }, [
 						E('div', {}, [
-							E('strong', {}, '2.4G Wi-Fi（智能家居开关）'),
-							E('div', { class: 've-sub' }, is24On ? '当前已开启 · ' + (d.w24_ssid || '') : '当前已关闭（省干扰）')
+							E('strong', {}, '2.4G Wi-Fi'),
+							E('div', { class: 've-sub' }, is24On ? '当前已开启 · ' + (d.w24_ssid || '') : '已关闭')
 						]),
 						quick24Btn
 					]),
@@ -1118,7 +1292,7 @@ return view.extend({
 
 				E('div', { class: 've-card' }, [
 					E('div', { class: 've-head' }, [
-						E('div', { class: 've-title' }, '真·风扇温控 (hwmon3) & 指示灯'),
+						E('div', { class: 've-title' }, '散热风扇与指示灯'),
 						E('span', { class: 've-badge ok' }, (d.temp_c || '--') + '°C · ' + (d.fan_rpm || '0') + ' RPM · PWM ' + (d.fan_pwm || '0'))
 					]),
 					E('div', { class: 've-row' }, [E('div', { class: 've-lbl' }, '风扇档位'), fanPreset]),
@@ -1132,8 +1306,8 @@ return view.extend({
 			E('div', { class: 've-card' }, [
 				E('div', { class: 've-head' }, [
 					E('div', {}, [
-						E('div', { class: 've-title' }, '精简运维栏（免 SSH 诊断 & UCI 备份）'),
-						E('div', { class: 've-sub' }, '快速 Ping / DNS / 系统日志排障，或一键导出 7 份核心 UCI 配置')
+						E('div', { class: 've-title' }, '网络诊断与配置备份'),
+						E('div', { class: 've-sub' }, 'Ping、DNS 查询、系统日志与核心配置导出')
 					]),
 					exportBtn
 				]),
@@ -1191,7 +1365,7 @@ return view.extend({
 
 		const devStrip = '活跃 ' + (s.active_clients || 0) + ' / 在线 ' + (s.online_clients || 0) + ' (租约 ' + (s.dhcp_clients || 0) + ')';
 		const memStrip = (s.mem_total_mb > 0) ? (s.mem_avail_mb + '/' + s.mem_total_mb + ' MB') : '--';
-		const modeBadge = c.campus_mode === 'ua3f' ? '满血 +UA3F' : '原生极速 L3';
+		const modeBadge = c.campus_mode === 'ua3f' ? '内核 + UA3F' : '原生内核';
 
 		const root = E('div', { class: 've-wrap' }, [
 			E('div', { class: 've-strip' }, [
@@ -1205,7 +1379,7 @@ return view.extend({
 					E('span', { class: 've-badge ' + (dn.pw_enabled === '1' ? 'ok' : (dn.dp_running === 1 ? 'ok' : '')) },
 						dn.pw_enabled === '1' ? 'PassWall2' : (dn.dp_running === 1 ? 'Dnsproxy DoH' : '直连 DNS'))
 				]),
-				E('button', { class: 'btn cbi-button', click: () => refresh() }, '刷新状态')
+				E('button', { class: 'btn cbi-button', click: () => refresh() }, '刷新')
 			]),
 
 			E('div', { class: 've-tabs' }, tabBtns),

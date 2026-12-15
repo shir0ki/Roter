@@ -31,7 +31,7 @@ case "$1" in
 				elif [ "$dp_en" = "1" ] || [ "$dp_run" = "1" ]; then
 					tile_state="ok"
 					tile_note="Dnsproxy DoH 运行中"
-					proxy_txt="已暂停（省内存）"
+					proxy_txt="已暂停"
 					dns_txt="dnsproxy (#5453)"
 					target_page="admin/vantage-easy#network"
 				else
