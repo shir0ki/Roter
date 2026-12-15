@@ -1,6 +1,6 @@
 {
   "vantage-tile-proxy": {
-    "description": "Vantage tile for DNS and PassWall2 status",
+    "description": "Vantage tile for PassWall2 and DNS status",
     "read": {
       "ubus": {
         "vantage.tile.proxy": [

@@ -1,5 +1,5 @@
 #!/bin/sh
-# Vantage Tile Provider v1: vantage.tile.campus (Campus + Fan + LED)
+# Vantage Tile Provider v1: vantage.tile.campus (Dual-Mode Anti-Detection + Real MTK Online Devices + Fan + LED)
 . /usr/share/libubox/jshn.sh
 
 case "$1" in
@@ -9,17 +9,32 @@ case "$1" in
 	call)
 		case "$2" in
 			status)
-				ua3f_txt="未运行"
-				pidof ua3f >/dev/null 2>&1 && ua3f_txt="运行中"
-				l3_txt="关"
+				ua3f_run=0
+				pidof ua3f >/dev/null 2>&1 && ua3f_run=1
+				l3_on=0
 				if [ -f /etc/nftables.d/90-campus-ttl.nft ] && grep -qE '^[[:space:]]*[^#].*(ip ttl set 64|timestamp|ip id set)' /etc/nftables.d/90-campus-ttl.nft 2>/dev/null; then
-					l3_txt="开"
+					l3_on=1
 				fi
+
+				if [ "$ua3f_run" = "1" ]; then
+					mode_txt="模式 B (内核+UA3F)"
+				elif [ "$l3_on" = "1" ]; then
+					mode_txt="模式 A (原生极速)"
+				else
+					mode_txt="未开启"
+				fi
+
 				hnat_txt="关"
 				if [ -r /sys/kernel/debug/hnat/hook_toggle ]; then
 					hraw="$(cat /sys/kernel/debug/hnat/hook_toggle 2>/dev/null | tr -d '\r\n ')"
 					[ "$hraw" = "enabled" ] && hnat_txt="开"
 				fi
+
+				neigh_out="$(ip -4 neigh show dev br-lan 2>/dev/null)"
+				act_cnt="$(printf '%s\n' "$neigh_out" | awk '$0 ~ /(REACHABLE|DELAY|PROBE)/ {c++} END{print c+0}')"
+				on_cnt="$(printf '%s\n' "$neigh_out" | awk '$0 ~ /(REACHABLE|DELAY|PROBE|STALE)/ {c++} END{print c+0}')"
+				lease_cnt=0
+				[ -r /tmp/dhcp.leases ] && lease_cnt="$(awk 'NF>=3{c++} END{print c+0}' /tmp/dhcp.leases 2>/dev/null || echo 0)"
 
 				temp_txt="--"
 				for tz in /sys/class/thermal/thermal_zone1/temp /sys/class/thermal/thermal_zone0/temp; do
@@ -48,25 +63,25 @@ case "$1" in
 				fi
 
 				tile_state="ok"
-				[ "$ua3f_txt" = "运行中" ] && [ "$hnat_txt" = "开" ] && tile_state="warn"
+				[ "$ua3f_run" = "1" ] && [ "$hnat_txt" = "开" ] && tile_state="warn"
 
 				json_init
 				json_add_int "v" 1
-				json_add_string "title" "校园网与硬件"
+				json_add_string "title" "校园网与设备"
 				json_add_string "icon" "shield"
 				json_add_string "state" "$tile_state"
-				json_add_string "note" "LED ${led_txt}"
+				json_add_string "note" "LED ${led_txt} · ${temp_txt}${rpm_txt}"
 				json_add_int "every" 15
 				json_add_string "page" "admin/vantage-easy#campus"
 
 				json_add_array "items"
 				json_add_object ""
-				json_add_string "label" "防检测"
-				json_add_string "text" "UA3F ${ua3f_txt} · 内核L3 ${l3_txt} · HNAT ${hnat_txt}"
+				json_add_string "label" "真实在线"
+				json_add_string "text" "活跃 ${act_cnt} / 在线 ${on_cnt} 台 (租约 ${lease_cnt})"
 				json_close_object
 				json_add_object ""
-				json_add_string "label" "温度 / 风扇"
-				json_add_string "text" "${temp_txt}${rpm_txt}"
+				json_add_string "label" "防检测"
+				json_add_string "text" "${mode_txt} · HNAT ${hnat_txt}"
 				json_close_object
 				json_close_array
 				json_dump

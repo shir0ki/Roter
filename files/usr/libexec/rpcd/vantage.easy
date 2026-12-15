@@ -1,5 +1,5 @@
 #!/bin/sh
-# rpcd backend for luci-app-vantage-easy v5.1 (GL-MT3600BE · OpenWrt 25.12)
+# rpcd backend for luci-app-vantage-easy v5.4 (GL-MT3600BE · OpenWrt 25.12)
 . /usr/share/libubox/jshn.sh
 
 NFT_L3_FILE="/etc/nftables.d/90-campus-ttl.nft"
@@ -8,9 +8,11 @@ WD_LOG="/tmp/campus-watchdog.log"
 CRON_FILE="/etc/crontabs/root"
 
 sanitize_host() { printf '%s' "$1" | tr -cd 'a-zA-Z0-9._:-' | head -c 128; }
+sanitize_url() { printf '%s' "$1" | tr -cd 'a-zA-Z0-9._:/?=&@+%-[\]' | head -c 256; }
 sanitize_port() { printf '%s' "$1" | tr -cd '0-9-' | head -c 11; }
 sanitize_mac() { printf '%s' "$1" | tr -cd 'a-fA-F0-9:' | head -c 17; }
 sanitize_hostname() { printf '%s' "$1" | tr -cd 'a-zA-Z0-9._*-' | head -c 64; }
+sanitize_id() { printf '%s' "$1" | tr -cd 'a-zA-Z0-9_@\[\]-' | head -c 64; }
 
 get_ua3f_sec() {
 	if uci -q get ua3f.main >/dev/null 2>&1; then echo "main"
@@ -26,6 +28,22 @@ find_wifi_pair() {
 	W5_IF="default_MT7993_1_2"
 	uci -q get "wireless.${W5_IF}" >/dev/null 2>&1 || W5_IF="@wifi-iface[1]"
 	uci -q get "wireless.${W5_DEV}" >/dev/null 2>&1 || W5_DEV="$(uci -q get "wireless.${W5_IF}.device" || echo 'MT7993_1_2')"
+}
+
+find_shunt_sec() {
+	target="$1"
+	if [ "$(uci -q get "passwall2.${target}")" = "shunt_rules" ]; then
+		echo "$target"
+		return
+	fi
+	for sid in $(uci -q show passwall2 | sed -n 's/^passwall2\.\([^.=]*\)=shunt_rules$/\1/p'); do
+		rem="$(uci -q get "passwall2.${sid}.remarks" || echo '')"
+		if [ "$rem" = "$target" ] || [ "$sid" = "$target" ]; then
+			echo "$sid"
+			return
+		fi
+	done
+	echo ""
 }
 
 read_nft_l3_state() {
@@ -67,12 +85,10 @@ write_nft_l3_rules() {
 	want_ts="$2"
 	want_id="$3"
 
-	# Restore disabled file if any rule is requested ON
 	if [ "$want_ttl" = "1" ] || [ "$want_ts" = "1" ] || [ "$want_id" = "1" ]; then
 		if [ ! -f "$NFT_L3_FILE" ] && [ -f "$NFT_L3_DIS" ]; then
 			mv "$NFT_L3_DIS" "$NFT_L3_FILE"
 		fi
-		# If file does not exist at all, create clean fw4-compatible template for eth0
 		if [ ! -f "$NFT_L3_FILE" ]; then
 			cat > "$NFT_L3_FILE" << 'NFTEOF'
 chain campus_l3_in {
@@ -94,7 +110,6 @@ NFTEOF
 
 	cp -f "$NFT_L3_FILE" "${NFT_L3_FILE}.bak" 2>/dev/null || true
 
-	# Toggle existing rule lines in-place via #ve-off# prefix to preserve exact user syntax
 	awk -v wt="$want_ttl" -v wts="$want_ts" -v wid="$want_id" '
 	function toggle_line(line, want) {
 		if (want == "1") {
@@ -110,20 +125,15 @@ NFTEOF
 	{
 		if ($0 ~ /ip ttl set 64/) {
 			print toggle_line($0, wt)
-			has_ttl = 1
 		} else if ($0 ~ /tcp/ && $0 ~ /timestamp/) {
 			print toggle_line($0, wts)
-			has_ts = 1
 		} else if ($0 ~ /ip id set/) {
 			print toggle_line($0, wid)
-			has_id = 1
 		} else {
 			print $0
 		}
 	}' "${NFT_L3_FILE}.bak" > "${NFT_L3_FILE}.tmp" && mv "${NFT_L3_FILE}.tmp" "$NFT_L3_FILE"
 
-	# If user requested tcpts or ipid ON, but the existing file did not contain that rule yet,
-	# safely inject it before the last closing brace "}" of the file.
 	if [ "$want_ts" = "1" ] && ! grep -qE 'tcp.*timestamp' "$NFT_L3_FILE" 2>/dev/null; then
 		awk '
 			{ lines[NR] = $0; if ($0 ~ /^[[:space:]]*\}[[:space:]]*$/) last_b = NR }
@@ -147,7 +157,6 @@ NFTEOF
 		' "$NFT_L3_FILE" > "${NFT_L3_FILE}.tmp" && mv "${NFT_L3_FILE}.tmp" "$NFT_L3_FILE"
 	fi
 
-	# Validate with fw4 check before reloading so we never break the firewall
 	if command -v fw4 >/dev/null 2>&1; then
 		if ! fw4 check >/dev/null 2>&1; then
 			cp -f "${NFT_L3_FILE}.bak" "$NFT_L3_FILE" 2>/dev/null || true
@@ -186,9 +195,10 @@ read_watchdog_state() {
 	fi
 
 	if [ -r "$WD_LOG" ]; then
-		cnt="$(grep -ciE 'ifup|reconnect|重连|黑洞|blackhole|换.*IP' "$WD_LOG" 2>/dev/null || echo 0)"
-		wd_reconn_cnt="${cnt:-0}"
-		last_ev="$(grep -iE 'ifup|reconnect|重连|黑洞|blackhole|换.*IP' "$WD_LOG" 2>/dev/null | tail -n 1)"
+		cnt="$(grep -c "ACTION:" "$WD_LOG" 2>/dev/null || true)"
+		[ -z "$cnt" ] && cnt=0
+		wd_reconn_cnt="$cnt"
+		last_ev="$(grep "ACTION:" "$WD_LOG" 2>/dev/null | tail -n 1)"
 		[ -z "$last_ev" ] && last_ev="$(grep -v '^[[:space:]]*$' "$WD_LOG" 2>/dev/null | tail -n 1)"
 		[ -n "$last_ev" ] && wd_last_event="$last_ev"
 	fi
@@ -196,7 +206,7 @@ read_watchdog_state() {
 
 read_ua3f_bypass443() {
 	raw="$(uci -q get ua3f.main.header_rewrite || echo '')"
-	if [ -z "$raw" ]; then echo "0"; return; fi
+	if [ -z "$raw" ]; then echo "1"; return; fi
 	if command -v ucode >/dev/null 2>&1; then
 		RAW_JSON="$raw" ucode -e '
 			let s = getenv("RAW_JSON");
@@ -249,7 +259,7 @@ write_ua3f_bypass443() {
 
 read_wan_runtime() {
 	wan_ip="--"
-	wan_gw="10.155.16.1"
+	wan_gw="$(ip route show default 2>/dev/null | awk '/via/ {print $3; exit}')"
 	wan_up=0
 	wan_uptime=0
 	if command -v ubus >/dev/null 2>&1; then
@@ -261,7 +271,7 @@ read_wan_runtime() {
 					let ip = d?.["ipv4-address"]?.[0]?.address || "--";
 					let up = d?.up ? 1 : 0;
 					let ut = d?.uptime || 0;
-					let gw = "10.155.16.1";
+					let gw = "";
 					if (type(d?.route) == "array") {
 						for (let r in d.route) {
 							if (r.target == "0.0.0.0" && r.nexthop) { gw = r.nexthop; break; }
@@ -274,15 +284,353 @@ read_wan_runtime() {
 	fi
 }
 
+read_pw2_panel() {
+	if ! command -v ucode >/dev/null 2>&1; then
+		echo '{ "ok": false, "devices": [], "shunts": {}, "log_enabled": "0", "counts": {"active":0,"online":0,"leases":0} }'
+		return
+	fi
+	NEIGH_RAW="$(ip -4 neigh show dev br-lan 2>/dev/null || true)"
+	H5_RAW="$(ubus call hostapd.rai0 get_clients 2>/dev/null || echo '{}')"
+	H24_RAW="$(ubus call hostapd.ra0 get_clients 2>/dev/null || echo '{}')"
+	export NEIGH_RAW H5_RAW H24_RAW
+	ucode -e '
+		import { open } from "fs";
+		import { cursor } from "uci";
+
+		let c = cursor();
+
+		let lease_by_ip = {};
+		let lease_by_mac = {};
+		let lease_count = 0;
+		let lf = open("/tmp/dhcp.leases", "r");
+		if (lf) {
+			for (let line = lf.read("line"); length(line); line = lf.read("line")) {
+				let parts = split(trim(line), /[ \t]+/);
+				if (length(parts) >= 4) {
+					lease_count++;
+					let mac = uc(parts[1]);
+					let ip = parts[2];
+					let host = (parts[3] && parts[3] != "*") ? parts[3] : ip;
+					let item = { mac, ip, hostname: host };
+					lease_by_ip[ip] = item;
+					lease_by_mac[mac] = item;
+				}
+			}
+			lf.close();
+		}
+
+		let wifi_exact = {};
+		let wifi_prefix5 = {};
+		let wifi_freq_5g = 0;
+
+		function ingest_hostapd(raw_str, band_lbl) {
+			try {
+				let d = json(raw_str || "{}");
+				let freq = d?.freq || 0;
+				if (band_lbl == "5G" && freq > 0) wifi_freq_5g = freq;
+				let clients = d?.clients;
+				if (type(clients) != "object") return;
+				for (let cmac, info in clients) {
+					let um = uc(cmac);
+					let entry = {
+						link_mac: um,
+						band: band_lbl,
+						freq: freq,
+						assoc: info?.assoc ? 1 : 0,
+						rx_bytes: info?.bytes?.rx || 0,
+						tx_bytes: info?.bytes?.tx || 0
+					};
+					wifi_exact[um] = entry;
+					let p5 = substr(um, 0, 14);
+					if (length(p5) == 14) wifi_prefix5[p5] = entry;
+				}
+			} catch (e) {}
+		}
+		ingest_hostapd(getenv("H5_RAW"), "5G");
+		ingest_hostapd(getenv("H24_RAW"), "2.4G");
+
+		function match_wifi(mac) {
+			if (!mac) return null;
+			let um = uc(mac);
+			if (wifi_exact[um]) return { ...wifi_exact[um], mlo: 0 };
+			let p5 = substr(um, 0, 14);
+			if (length(p5) == 14 && wifi_prefix5[p5]) return { ...wifi_prefix5[p5], mlo: 1 };
+			return null;
+		}
+
+		let neighs = [];
+		let active_cnt = 0;
+		let online_cnt = 0;
+		let nraw = getenv("NEIGH_RAW") || "";
+		for (let ln in split(nraw, /\r?\n/)) {
+			let t = trim(ln);
+			if (!length(t)) continue;
+			if (index(t, "FAILED") >= 0 || index(t, "INCOMPLETE") >= 0) continue;
+			let m = match(t, /^([0-9]+\.[0-9]+\.[0-9]+\.[0-9]+)\s+lladdr\s+([0-9a-fA-F:]+)\s+([A-Z]+)/);
+			if (!m) continue;
+			let ip = m[1];
+			let mac = uc(m[2]);
+			let raw_st = m[3];
+			let st = (raw_st == "REACHABLE" || raw_st == "DELAY" || raw_st == "PROBE") ? "active" : "stale";
+			if (st == "active") active_cnt++;
+			online_cnt++;
+			let lease = lease_by_ip[ip] || lease_by_mac[mac] || null;
+			push(neighs, {
+				ip,
+				mac,
+				hostname: lease ? lease.hostname : ip,
+				state: st,
+				neigh_raw: raw_st,
+				wifi: match_wifi(mac)
+			});
+		}
+
+		let acls = [];
+		c.foreach("passwall2", "acl_rule", (s) => {
+			let src_raw = s.sources || "";
+			let srcs = type(src_raw) == "array" ? src_raw : split(trim(src_raw), /[ \t,]+/);
+			srcs = filter(srcs, x => length(x) > 0);
+			push(acls, {
+				id: s[".name"],
+				remarks: s.remarks || s[".name"],
+				enabled: s.enabled == "1" ? "1" : "0",
+				sources: srcs,
+				node: s.node || "default",
+				tcp_no_redir: s.tcp_no_redir_ports || "default",
+				udp_no_redir: s.udp_no_redir_ports || "default"
+			});
+		});
+
+		let devices = [];
+		let matched_acl = {};
+
+		for (let n in neighs) {
+			let hit = null;
+			let p5 = substr(n.mac, 0, 14);
+			for (let a in acls) {
+				for (let src in a.sources) {
+					let us = uc(src);
+					if (src == n.ip || us == n.mac || (n.wifi && us == n.wifi.link_mac) || (length(p5) == 14 && substr(us, 0, 14) == p5)) {
+						hit = a;
+						matched_acl[a.id] = true;
+						break;
+					}
+				}
+				if (hit) break;
+			}
+			let mode = "default";
+			let tcp_on = 1;
+			let udp_on = 1;
+			let node = "default";
+			let rule_id = "";
+			let remarks = n.hostname;
+			if (hit) {
+				rule_id = hit.id;
+				remarks = hit.remarks || n.hostname;
+				node = hit.node || "default";
+				tcp_on = (hit.tcp_no_redir == "disable") ? 0 : 1;
+				udp_on = (hit.udp_no_redir == "disable") ? 0 : 1;
+				if (hit.enabled == "1") mode = (!tcp_on && !udp_on) ? "direct" : "proxy";
+			}
+			push(devices, {
+				state: n.state,
+				online: 1,
+				ip: n.ip,
+				mac: n.mac,
+				hostname: n.hostname,
+				remarks,
+				wifi_band: n.wifi ? n.wifi.band : "",
+				wifi_freq: n.wifi ? n.wifi.freq : 0,
+				wifi_mlo: n.wifi ? n.wifi.mlo : 0,
+				rx_bytes: n.wifi ? n.wifi.rx_bytes : 0,
+				tx_bytes: n.wifi ? n.wifi.tx_bytes : 0,
+				rule_id,
+				mode,
+				node,
+				tcp_on,
+				udp_on
+			});
+		}
+
+		for (let a in acls) {
+			if (matched_acl[a.id]) continue;
+			let tcp_on = (a.tcp_no_redir == "disable") ? 0 : 1;
+			let udp_on = (a.udp_no_redir == "disable") ? 0 : 1;
+			let mode = "default";
+			if (a.enabled == "1") mode = (!tcp_on && !udp_on) ? "direct" : "proxy";
+			push(devices, {
+				state: "offline",
+				online: 0,
+				ip: a.sources[0] || "",
+				mac: "",
+				hostname: a.remarks,
+				remarks: a.remarks,
+				wifi_band: "",
+				wifi_freq: 0,
+				wifi_mlo: 0,
+				rx_bytes: 0,
+				tx_bytes: 0,
+				rule_id: a.id,
+				mode,
+				node: a.node || "default",
+				tcp_on,
+				udp_on
+			});
+		}
+
+		let rank = { active: 0, stale: 1, offline: 2 };
+		sort(devices, (a, b) => (rank[a.state] ?? 9) - (rank[b.state] ?? 9));
+
+		let target_groups = ["DirectFront", "ProxyFront", "DirectGame", "ProxyGame"];
+		let shunts = {};
+		for (let g in target_groups) shunts[g] = [];
+		c.foreach("passwall2", "shunt_rules", (s) => {
+			let key = null;
+			for (let g in target_groups) {
+				if (s[".name"] == g || s.remarks == g) { key = g; break; }
+			}
+			if (!key) return;
+			let raw = s.domain_list || "";
+			let lines = type(raw) == "array" ? raw : split(raw, /\r?\n/);
+			let clean = [];
+			for (let ln in lines) {
+				let t = trim(ln);
+				if (length(t) > 0) push(clean, t);
+			}
+			shunts[key] = clean;
+		});
+
+		let log_en = c.get("passwall2", "@global[0]", "log_node") || "0";
+		let log_lvl = c.get("passwall2", "@global[0]", "loglevel") || "warning";
+		print(sprintf("%J", {
+			ok: true,
+			log_enabled: log_en,
+			log_level: log_lvl,
+			wifi_freq_5g,
+			counts: { active: active_cnt, online: online_cnt, leases: lease_count },
+			devices,
+			shunts
+		}));
+	' 2>/dev/null
+}
+
+read_pw2_conns() {
+	if ! command -v ucode >/dev/null 2>&1; then
+		echo '{ "ok": false, "log_enabled": "0", "log_file": "", "conns": [] }'
+		return
+	fi
+	ucode -e '
+		import { open, stat, glob } from "fs";
+		import { cursor } from "uci";
+
+		let c = cursor();
+		let log_en = c.get("passwall2", "@global[0]", "log_node") || "0";
+
+		let ip_name = {};
+		let lf = open("/tmp/dhcp.leases", "r");
+		if (lf) {
+			for (let line = lf.read("line"); length(line); line = lf.read("line")) {
+				let parts = split(trim(line), /[ \t]+/);
+				if (length(parts) >= 4) {
+					let ip = parts[2];
+					let host = (parts[3] && parts[3] != "*") ? parts[3] : ip;
+					ip_name[ip] = host;
+				}
+			}
+			lf.close();
+		}
+
+		let cands = [
+			"/tmp/etc/passwall2/acl/default/global.log",
+			"/tmp/etc/passwall2/global.log",
+			"/tmp/log/passwall2.log"
+		];
+		for (let p in (glob("/tmp/etc/passwall2/acl/*/*.log") || [])) push(cands, p);
+		for (let p in (glob("/tmp/etc/passwall2/*.log") || [])) push(cands, p);
+
+		let best_file = "";
+		let best_mtime = -1;
+		for (let p in cands) {
+			let st = stat(p);
+			if (st && st.size > 0 && st.mtime > best_mtime) {
+				best_mtime = st.mtime;
+				best_file = p;
+			}
+		}
+
+		let conns = [];
+		if (best_file != "") {
+			let f = open(best_file, "r");
+			if (f) {
+				let st = stat(best_file);
+				if (st && st.size > 65536) f.seek(st.size - 65536, 0);
+				let buf = f.read("all") || "";
+				f.close();
+				let lines = split(buf, /\r?\n/);
+				for (let i = length(lines) - 1; i >= 0 && length(conns) < 100; i--) {
+					let ln = lines[i];
+					if (!ln || (index(ln, "accepted") < 0 && index(ln, "rejected") < 0)) continue;
+					let m = match(ln, /([0-9]{2}:[0-9]{2}:[0-9]{2})[^ ]*\s+(?:from\s+)?(?:(?:tcp|udp):)?(\[?[0-9a-fA-F.:]+\]?):[0-9]+\s+(accepted|rejected)\s+(tcp|udp):([^ \t\[]+)(?:\s+\[([^\]]+)\])?/i);
+					if (!m) continue;
+					let t = m[1];
+					let sip = replace(m[2], /[\[\]]/g, "");
+					let act = lc(m[3]);
+					let proto = uc(m[4]);
+					let target = m[5];
+					let ob = trim(m[6] || "");
+					let host = target;
+					let hm = match(target, /^(.+):[0-9]+$/);
+					if (hm) host = hm[1];
+
+					let route = "proxy";
+					let ob_lc = lc(ob);
+					if (act == "rejected" || index(ob_lc, "block") >= 0 || index(ob_lc, "blackhole") >= 0 || index(ob_lc, "reject") >= 0) {
+						route = "block";
+					} else if (index(ob_lc, "direct") >= 0) {
+						route = "direct";
+					}
+
+					push(conns, {
+						time: t,
+						src_ip: sip,
+						device: ip_name[sip] || sip,
+						proto,
+						target,
+						host,
+						outbound: ob || (act == "rejected" ? "rejected" : "proxy"),
+						route
+					});
+				}
+			}
+		}
+
+		print(sprintf("%J", {
+			ok: true,
+			log_enabled: log_en,
+			log_file: best_file,
+			conns
+		}));
+	' 2>/dev/null
+}
+
 read_overview() {
 	read_wan_runtime
 	read_nft_l3_state
 	read_watchdog_state
 
+	neigh_out="$(ip -4 neigh show dev br-lan 2>/dev/null)"
+	active_clients="$(printf '%s\n' "$neigh_out" | awk '$0 ~ /(REACHABLE|DELAY|PROBE)/ {c++} END{print c+0}')"
+	online_clients="$(printf '%s\n' "$neigh_out" | awk '$0 ~ /(REACHABLE|DELAY|PROBE|STALE)/ {c++} END{print c+0}')"
 	dhcp_clients=0
 	[ -r /tmp/dhcp.leases ] && dhcp_clients="$(awk 'NF>=3{c++} END{print c+0}' /tmp/dhcp.leases 2>/dev/null || echo 0)"
 
-	# 1. Campus: UA3F (HTTP L7 + 443 bypass) + Native nftables L3 + Watchdog + MTK HNAT/FullCone + WAN Disguise
+	mem_avail_mb=0
+	mem_total_mb=0
+	if [ -r /proc/meminfo ]; then
+		mem_total_mb="$(awk '/^MemTotal:/ {print int($2/1024)}' /proc/meminfo 2>/dev/null || echo 0)"
+		mem_avail_mb="$(awk '/^MemAvailable:/ {print int($2/1024)}' /proc/meminfo 2>/dev/null || echo 0)"
+	fi
+
 	ua_sec="$(get_ua3f_sec)"
 	ua_en="$(uci -q get "ua3f.${ua_sec}.enabled" || uci -q get ua3f.enabled.enabled || echo 0)"
 	ua_mode="$(uci -q get "ua3f.${ua_sec}.server_mode" || uci -q get ua3f.main.server_mode || echo TPROXY)"
@@ -290,6 +638,11 @@ read_overview() {
 	ua_443="$(read_ua3f_bypass443)"
 	ua_run=0
 	pidof ua3f >/dev/null 2>&1 && ua_run=1
+
+	campus_mode="kernel"
+	if [ "$ua_en" = "1" ] || [ "$ua_run" = "1" ]; then
+		campus_mode="ua3f"
+	fi
 
 	hnat_hook="unavailable"
 	[ -r /sys/kernel/debug/hnat/hook_toggle ] && hnat_hook="$(cat /sys/kernel/debug/hnat/hook_toggle 2>/dev/null | tr -d '\r\n ')"
@@ -299,9 +652,13 @@ read_overview() {
 	fullcone="$(uci -q get firewall.@defaults[0].fullcone || echo 0)"
 	wan_mac="$(uci -q get network.@device[1].macaddr || echo '')"
 	wan_host="$(uci -q get network.wan.hostname || echo '*')"
-	wan_sendcid="$(uci -q get network.wan.sendclientid || echo '1')"
+	wan_sendcid="$(uci -q get network.wan.sendclientid || echo 'auto')"
+	case "$wan_sendcid" in
+		hardware|none|auto) ;;
+		0) wan_sendcid="none" ;;
+		*) wan_sendcid="auto" ;;
+	esac
 
-	# 2. DNS & PassWall2
 	dp_en="$(uci -q get dnsproxy.global.enabled || echo 0)"
 	dp_up="$(uci -q get dnsproxy.servers.upstream || echo 'https://1.1.1.1/dns-query')"
 	dp_boot="$(uci -q get dnsproxy.servers.bootstrap || echo '223.5.5.5:53')"
@@ -310,11 +667,11 @@ read_overview() {
 	dm_noresolv="$(uci -q get dhcp.@dnsmasq[0].noresolv || echo 0)"
 	dm_servers="$(uci -q get dhcp.@dnsmasq[0].server || echo '')"
 	dm_aaaa="$(uci -q get dhcp.@dnsmasq[0].filter_aaaa || echo 0)"
+	dm_allservers="$(uci -q get dhcp.@dnsmasq[0].allservers || echo 0)"
 
 	pw_en="$(uci -q get passwall2.@global[0].enabled || echo 0)"
 	pw_node="$(uci -q get passwall2.@global[0].node || echo nil)"
 
-	# 3. Wi-Fi & Hardware
 	find_wifi_pair
 	w24_dis="$(uci -q get "wireless.${W24_IF}.disabled" || echo 0)"
 	w24_ssid="$(uci -q get "wireless.${W24_IF}.ssid" || echo '')"
@@ -367,10 +724,15 @@ read_overview() {
 		json_add_string "wan_gw" "$wan_gw"
 		json_add_int "wan_up" "$wan_up"
 		json_add_int "wan_uptime" "$wan_uptime"
+		json_add_int "active_clients" "$active_clients"
+		json_add_int "online_clients" "$online_clients"
 		json_add_int "dhcp_clients" "$dhcp_clients"
+		json_add_int "mem_avail_mb" "$mem_avail_mb"
+		json_add_int "mem_total_mb" "$mem_total_mb"
 	json_close_object
 
 	json_add_object "campus"
+		json_add_string "campus_mode" "$campus_mode"
 		json_add_string "ua3f_enabled" "$ua_en"
 		json_add_int "ua3f_running" "$ua_run"
 		json_add_string "ua3f_mode" "$ua_mode"
@@ -406,6 +768,7 @@ read_overview() {
 		json_add_string "noresolv" "$dm_noresolv"
 		json_add_string "dnsmasq_servers" "$dm_servers"
 		json_add_string "filter_aaaa" "$dm_aaaa"
+		json_add_string "allservers" "$dm_allservers"
 		json_add_string "pw_enabled" "$pw_en"
 		json_add_string "pw_node" "$pw_node"
 
@@ -487,11 +850,18 @@ case "$1" in
 		cat << 'EOF'
 {
 	"overview": {},
+	"pw2_panel": {},
+	"pw2_conns": {},
+	"set_pw2_acl": {
+		"rule_id": "", "remarks": "", "source": "",
+		"mode": "default", "node": "default", "tcp_on": "1", "udp_on": "1"
+	},
+	"set_pw2_shunt": { "group": "DirectFront", "action": "add", "domain": "" },
+	"set_pw2_log": { "enabled": "1" },
 	"campus_health": {},
 	"wan_reconnect": {},
-	"apply_scene": { "scene": "campus_safe" },
 	"set_campus": {
-		"ua3f_enabled": "1",
+		"campus_mode": "kernel",
 		"ua3f_mode": "TPROXY",
 		"ua3f_ua": "FFF",
 		"ua3f_bypass443": "1",
@@ -501,8 +871,8 @@ case "$1" in
 	},
 	"set_watchdog": { "enabled": "1" },
 	"set_nat": { "hnat_enabled": "0", "flow_sw": "0", "fullcone": "0" },
-	"set_mac_clone": { "wan_mac": "", "wan_hostname": "*", "wan_sendcid": "0" },
-	"set_dnsproxy": { "enabled": "1", "upstream": "", "bootstrap": "", "filter_aaaa": "0" },
+	"set_mac_clone": { "wan_mac": "", "wan_hostname": "*", "wan_sendcid": "hardware" },
+	"set_dnsproxy": { "enabled": "1", "upstream": "", "bootstrap": "", "filter_aaaa": "0", "allservers": "0" },
 	"test_dns": { "domain": "www.baidu.com" },
 	"set_passwall2": { "enabled": "1", "node": "nil" },
 	"set_hosts": { "action": "add", "name": "", "ip": "", "idx": "0" },
@@ -529,9 +899,153 @@ EOF
 			overview)
 				read_overview
 				;;
+			pw2_panel)
+				read_pw2_panel
+				;;
+			pw2_conns)
+				read_pw2_conns
+				;;
+			set_pw2_acl)
+				json_get_var rule_id rule_id
+				json_get_var remarks remarks
+				json_get_var source source
+				json_get_var mode mode
+				json_get_var node node
+				json_get_var tcp_on tcp_on
+				json_get_var udp_on udp_on
+
+				if [ ! -f /etc/config/passwall2 ]; then
+					echo '{ "ok": false, "message": "未找到 /etc/config/passwall2" }'
+					exit 0
+				fi
+
+				sec="$(sanitize_id "$rule_id")"
+				safe_src="$(sanitize_host "$source")"
+				safe_rem="$(printf '%s' "${remarks:-$safe_src}" | tr -cd 'a-zA-Z0-9._ -' | head -c 48)"
+
+				if [ -n "$sec" ] && ! uci -q get "passwall2.${sec}" >/dev/null 2>&1; then
+					sec=""
+				fi
+
+				if [ -z "$sec" ] && [ -n "$safe_src" ]; then
+					for aid in $(uci -q show passwall2 | sed -n 's/^passwall2\.\([^.=]*\)=acl_rule$/\1/p'); do
+						asrc="$(uci -q get "passwall2.${aid}.sources" || echo '')"
+						case " $asrc " in
+							*" $safe_src "*) sec="$aid"; break ;;
+						esac
+					done
+				fi
+
+				if [ -z "$sec" ]; then
+					if [ "$mode" = "default" ]; then
+						echo '{ "ok": true, "message": "该设备已处于跟随默认策略" }'
+						exit 0
+					fi
+					sec="$(uci add passwall2 acl_rule)"
+					uci set "passwall2.${sec}.remarks=${safe_rem:-Device}"
+					[ -n "$safe_src" ] && uci set "passwall2.${sec}.sources=${safe_src}"
+					uci set "passwall2.${sec}.interface=br-lan"
+				fi
+
+				if [ "$mode" = "default" ]; then
+					uci set "passwall2.${sec}.enabled=0"
+				elif [ "$mode" = "direct" ]; then
+					uci set "passwall2.${sec}.enabled=1"
+					uci set "passwall2.${sec}.node=default"
+					uci set "passwall2.${sec}.tcp_no_redir_ports=disable"
+					uci set "passwall2.${sec}.udp_no_redir_ports=disable"
+				else
+					uci set "passwall2.${sec}.enabled=1"
+					uci set "passwall2.${sec}.node=${node:-default}"
+					if [ "$tcp_on" = "0" ]; then
+						uci set "passwall2.${sec}.tcp_no_redir_ports=disable"
+					else
+						uci set "passwall2.${sec}.tcp_no_redir_ports=default"
+					fi
+					if [ "$udp_on" = "0" ]; then
+						uci set "passwall2.${sec}.udp_no_redir_ports=disable"
+					else
+						uci set "passwall2.${sec}.udp_no_redir_ports=default"
+					fi
+				fi
+
+				uci commit passwall2
+				/etc/init.d/passwall2 restart >/dev/null 2>&1 &
+				echo '{ "ok": true, "message": "设备 PassWall2 ACL 策略已保存并重载" }'
+				;;
+			set_pw2_shunt)
+				json_get_var group group
+				json_get_var action action
+				json_get_var domain domain
+
+				sec="$(find_shunt_sec "$group")"
+				if [ -z "$sec" ]; then
+					echo '{ "ok": false, "message": "未在 passwall2 中找到对应的 shunt_rules 分组" }'
+					exit 0
+				fi
+
+				if command -v ucode >/dev/null 2>&1; then
+					res="$(SEC="$sec" ACT="$action" DOM="$domain" ucode -e '
+						import { cursor } from "uci";
+						let sec = getenv("SEC");
+						let act = getenv("ACT");
+						let dom = trim(getenv("DOM") || "");
+						let c = cursor();
+						let raw = c.get("passwall2", sec, "domain_list") || "";
+						let lines = type(raw) == "array" ? raw : split(raw, /\r?\n/);
+						let clean = [];
+						for (let ln in lines) {
+							let t = trim(ln);
+							if (length(t) > 0) push(clean, t);
+						}
+
+						if (act == "add") {
+							dom = replace(dom, /^https?:\/\//i, "");
+							dom = replace(dom, /\/.*$/, "");
+							dom = replace(dom, /:[0-9]+$/, "");
+							dom = trim(dom);
+							if (!length(dom)) { print("empty"); exit(0); }
+							if (!match(dom, /^(domain|full|regexp|geosite|keyword):/i)) {
+								dom = "domain:" + dom;
+							}
+							let exists = false;
+							for (let x in clean) if (x == dom) { exists = true; break; }
+							if (!exists) push(clean, dom);
+						} else if (act == "del") {
+							clean = filter(clean, x => x != dom);
+						}
+
+						c.set("passwall2", sec, "domain_list", join("\n", clean));
+						c.commit("passwall2");
+						print(act == "add" ? ("added:" + dom) : "deleted");
+					' 2>/dev/null)"
+					/etc/init.d/passwall2 restart >/dev/null 2>&1 &
+					json_init
+					json_add_boolean "ok" 1
+					json_add_string "message" "分流分组 ${group} 已更新 (${res}) 并重载 PassWall2"
+					json_dump
+				else
+					echo '{ "ok": false, "message": "缺少 ucode 运行环境" }'
+				fi
+				;;
+			set_pw2_log)
+				json_get_var enabled enabled
+				if [ "$enabled" = "1" ]; then
+					uci -q set passwall2.@global[0].log_node='1' || true
+					uci -q set passwall2.@global[0].loglevel='info' || true
+					uci -q commit passwall2 || true
+					/etc/init.d/passwall2 restart >/dev/null 2>&1 &
+					echo '{ "ok": true, "message": "已开启 PassWall2 Xray 访问日志 (loglevel=info) 并重载" }'
+				else
+					uci -q set passwall2.@global[0].log_node='0' || true
+					uci -q commit passwall2 || true
+					/etc/init.d/passwall2 restart >/dev/null 2>&1 &
+					echo '{ "ok": true, "message": "已关闭 PassWall2 Xray 访问日志（省内存）" }'
+				fi
+				;;
 			campus_health)
 				read_wan_runtime
-				gw="${wan_gw:-10.155.16.1}"
+				gw="${wan_gw:-$(ip route show default 2>/dev/null | awk '/via/ {print $3; exit}')}"
 				ping_ok=0
 				ping_line="$(ping -c 2 -W 2 "$gw" 2>&1 | tail -n 2)"
 				ping -c 1 -W 2 "$gw" >/dev/null 2>&1 && ping_ok=1
@@ -545,7 +1059,6 @@ EOF
 					[ $? -eq 0 ] && dns_ok=1
 				fi
 
-				# Bug fix: avoid "000000" when curl times out
 				miui_code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 http://connect.rom.miui.com/generate_204 2>/dev/null)"
 				[ -z "$miui_code" ] && miui_code="000"
 				baidu_code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 https://www.baidu.com 2>/dev/null)"
@@ -568,74 +1081,8 @@ EOF
 				ifup wan >/dev/null 2>&1 &
 				echo '{ "ok": true, "message": "已下发 ifup wan 重连换 IP，约 3–5 秒自动获取新地址" }'
 				;;
-			apply_scene)
-				json_get_var scene scene
-				case "$scene" in
-					campus_safe)
-						uci -q set mtkhnat.global.enable='0' || true
-						uci -q commit mtkhnat || true
-						[ -w /sys/kernel/debug/hnat/hook_toggle ] && echo 0 > /sys/kernel/debug/hnat/hook_toggle 2>/dev/null || true
-						uci set firewall.@defaults[0].flow_offloading='0'
-						uci set firewall.@defaults[0].flow_offloading_hw='0'
-						uci set firewall.@defaults[0].fullcone='0'
-						uci commit firewall
-						[ ! -f "$NFT_L3_FILE" ] && [ -f "$NFT_L3_DIS" ] && mv "$NFT_L3_DIS" "$NFT_L3_FILE"
-						if [ -f /etc/config/passwall2 ]; then
-							uci -q set passwall2.@global[0].enabled='0' || true
-							uci -q commit passwall2 || true
-							/etc/init.d/passwall2 stop >/dev/null 2>&1 || true
-						fi
-						if [ -f /etc/config/dnsproxy ]; then
-							uci -q set dnsproxy.global.enabled='0' || true
-							uci -q commit dnsproxy || true
-							/etc/init.d/dnsproxy stop >/dev/null 2>&1 || true
-						fi
-						uci -q del_list dhcp.@dnsmasq[0].server='127.0.0.1#5453' || true
-						uci set dhcp.@dnsmasq[0].noresolv='0'
-						uci commit dhcp
-						[ -x /etc/init.d/mtkhnat ] && /etc/init.d/mtkhnat restart >/dev/null 2>&1 &
-						/etc/init.d/firewall reload >/dev/null 2>&1 &
-						/etc/init.d/dnsmasq reload >/dev/null 2>&1 &
-						echo '{ "ok": true, "message": "已切至【校园网稳态模式】：关 HNAT/FullCone、保内核 L3、停代理与 DoH" }'
-						;;
-					doh)
-						if [ -f /etc/config/passwall2 ]; then
-							uci -q set passwall2.@global[0].enabled='0' || true
-							uci -q commit passwall2 || true
-							/etc/init.d/passwall2 stop >/dev/null 2>&1 || true
-						fi
-						uci -q set dnsproxy.global.enabled='1' || true
-						uci -q commit dnsproxy || true
-						uci set dhcp.@dnsmasq[0].noresolv='1'
-						uci -q del_list dhcp.@dnsmasq[0].server='127.0.0.1#5453' || true
-						uci add_list dhcp.@dnsmasq[0].server='127.0.0.1#5453'
-						uci commit dhcp
-						/etc/init.d/dnsproxy restart >/dev/null 2>&1 &
-						/etc/init.d/dnsmasq reload >/dev/null 2>&1 &
-						echo '{ "ok": true, "message": "已切至【加密 DNS 模式】：开启 Dnsproxy (#5453) + Dnsmasq，暂停 PassWall2" }'
-						;;
-					proxy)
-						if [ -f /etc/config/dnsproxy ]; then
-							uci -q set dnsproxy.global.enabled='0' || true
-							uci -q commit dnsproxy || true
-							/etc/init.d/dnsproxy stop >/dev/null 2>&1 || true
-						fi
-						uci -q del_list dhcp.@dnsmasq[0].server='127.0.0.1#5453' || true
-						uci set dhcp.@dnsmasq[0].noresolv='0'
-						uci commit dhcp
-						/etc/init.d/dnsmasq reload >/dev/null 2>&1 || true
-						uci -q set passwall2.@global[0].enabled='1' || true
-						uci -q commit passwall2 || true
-						/etc/init.d/passwall2 restart >/dev/null 2>&1 &
-						echo '{ "ok": true, "message": "已切至【科学模式】：停用独立 Dnsproxy，启动 PassWall2" }'
-						;;
-					*)
-						echo '{ "ok": false, "message": "未知场景预设" }'
-						;;
-				esac
-				;;
 			set_campus)
-				json_get_var ua3f_enabled ua3f_enabled
+				json_get_var campus_mode campus_mode
 				json_get_var ua3f_mode ua3f_mode
 				json_get_var ua3f_ua ua3f_ua
 				json_get_var ua3f_bypass443 ua3f_bypass443
@@ -643,30 +1090,39 @@ EOF
 				json_get_var nft_tcpts nft_tcpts
 				json_get_var nft_ipid nft_ipid
 
+				if [ "$campus_mode" = "ua3f" ]; then
+					want_ua="1"
+				else
+					want_ua="0"
+				fi
+
 				if [ -f /etc/config/ua3f ]; then
 					ua_sec="$(get_ua3f_sec)"
-					[ -n "$ua3f_enabled" ] && {
-						uci -q set "ua3f.${ua_sec}.enabled=${ua3f_enabled}" || true
-						uci -q set "ua3f.enabled.enabled=${ua3f_enabled}" || true
-					}
-					[ -n "$ua3f_mode" ] && uci -q set "ua3f.${ua_sec}.server_mode=${ua3f_mode}" || true
-					[ -n "$ua3f_ua" ] && uci -q set "ua3f.${ua_sec}.ua=${ua3f_ua}" || true
-					# Keep UA3F built-in L3 disabled (missing kmod-nft-queue causes crash)
+					uci -q set "ua3f.${ua_sec}.enabled=${want_ua}" || true
+					uci -q set "ua3f.enabled.enabled=${want_ua}" || true
 					uci -q set "ua3f.${ua_sec}.set_ttl=0" || true
 					uci -q set "ua3f.${ua_sec}.set_ipid=0" || true
 					uci -q set "ua3f.${ua_sec}.del_tcpts=0" || true
-					[ -n "$ua3f_bypass443" ] && write_ua3f_bypass443 "$ua3f_bypass443"
+					if [ "$want_ua" = "1" ]; then
+						[ -n "$ua3f_mode" ] && uci -q set "ua3f.${ua_sec}.server_mode=${ua3f_mode}" || true
+						[ -n "$ua3f_ua" ] && uci -q set "ua3f.${ua_sec}.ua=${ua3f_ua}" || true
+						write_ua3f_bypass443 "${ua3f_bypass443:-1}"
+					fi
 					uci commit ua3f
-					if [ "$ua3f_enabled" = "1" ]; then
+					if [ "$want_ua" = "1" ]; then
 						/etc/init.d/ua3f restart >/dev/null 2>&1 &
 					else
 						/etc/init.d/ua3f stop >/dev/null 2>&1 &
 					fi
 				fi
 
-				if write_nft_l3_rules "${nft_ttl:-0}" "${nft_tcpts:-0}" "${nft_ipid:-0}"; then
+				if write_nft_l3_rules "${nft_ttl:-1}" "${nft_tcpts:-1}" "${nft_ipid:-1}"; then
 					/etc/init.d/firewall reload >/dev/null 2>&1 &
-					echo '{ "ok": true, "message": "UA3F (含 443 放行) 与 nftables 内核 L3 规则已保存并校验通过" }'
+					if [ "$want_ua" = "1" ]; then
+						echo '{ "ok": true, "message": "已启用【模式 B：原生内核 + UA3F 改写（满血）】，443 放行与内核 L3 校验通过" }'
+					else
+						echo '{ "ok": true, "message": "已启用【模式 A：原生内核防检测（极速）】，UA3F 已自动关闭，内核 L3 校验通过" }'
+					fi
 				else
 					echo '{ "ok": false, "message": "nftables 语法校验失败，已自动回滚原 90-campus-ttl.nft" }'
 				fi
@@ -731,20 +1187,40 @@ EOF
 					uci -q delete network.@device[1].macaddr || true
 				fi
 				[ -n "$wan_hostname" ] && uci set network.wan.hostname="$(sanitize_hostname "$wan_hostname")"
-				if [ "$wan_sendcid" = "0" ]; then
-					uci set network.wan.sendclientid='0'
-				elif [ "$wan_sendcid" = "1" ]; then
-					uci -q delete network.wan.sendclientid || true
-				fi
+				case "$wan_sendcid" in
+					hardware|none|auto)
+						uci set "network.wan.sendclientid=${wan_sendcid}"
+						;;
+				esac
 				uci commit network
 				ifup wan >/dev/null 2>&1 &
-				echo '{ "ok": true, "message": "WAN MAC / Hostname / ClientID 伪装已更新并执行 ifup wan" }'
+				echo '{ "ok": true, "message": "WAN MAC / Hostname / ClientID 已更新并执行 ifup wan" }'
 				;;
 			set_dnsproxy)
 				json_get_var enabled enabled
 				json_get_var upstream upstream
 				json_get_var bootstrap bootstrap
 				json_get_var filter_aaaa filter_aaaa
+				json_get_var allservers allservers
+
+				# Always persist upstream & bootstrap via delete + add_list (NEVER uci set)
+				up_norm="$(printf '%s' "$upstream" | tr '\r\n,' '   ')"
+				if [ -n "$(printf '%s' "$up_norm" | tr -d ' \t')" ]; then
+					uci -q delete dnsproxy.servers.upstream || true
+					for u in $up_norm; do
+						su="$(sanitize_url "$u")"
+						[ -n "$su" ] && uci -q add_list "dnsproxy.servers.upstream=${su}" || true
+					done
+				fi
+				boot_norm="$(printf '%s' "$bootstrap" | tr '\r\n,' '   ')"
+				if [ -n "$(printf '%s' "$boot_norm" | tr -d ' \t')" ]; then
+					uci -q delete dnsproxy.servers.bootstrap || true
+					for b in $boot_norm; do
+						sb="$(sanitize_host "$b")"
+						[ -n "$sb" ] && uci -q add_list "dnsproxy.servers.bootstrap=${sb}" || true
+					done
+				fi
+
 				if [ "$enabled" = "1" ]; then
 					if [ -f /etc/config/passwall2 ]; then
 						uci -q set passwall2.@global[0].enabled='0' || true
@@ -752,30 +1228,36 @@ EOF
 						/etc/init.d/passwall2 stop >/dev/null 2>&1 || true
 					fi
 					uci -q set dnsproxy.global.enabled='1' || true
-					[ -n "$upstream" ] && uci -q set "dnsproxy.servers.upstream=${upstream}" || true
-					# Bug fix: preserve space-separated multiple bootstrap servers via uci add_list
-					if [ -n "$bootstrap" ]; then
-						uci -q delete dnsproxy.servers.bootstrap || true
-						for b in $bootstrap; do
-							sb="$(sanitize_host "$b")"
-							[ -n "$sb" ] && uci -q add_list "dnsproxy.servers.bootstrap=${sb}" || true
-						done
-					fi
 					uci -q commit dnsproxy || true
-					uci set dhcp.@dnsmasq[0].noresolv='1'
-					uci -q del_list dhcp.@dnsmasq[0].server='127.0.0.1#5453' || true
-					uci add_list dhcp.@dnsmasq[0].server='127.0.0.1#5453'
-					[ -n "$filter_aaaa" ] && uci set dhcp.@dnsmasq[0].filter_aaaa="$filter_aaaa"
-					uci commit dhcp
-					/etc/init.d/dnsproxy restart >/dev/null 2>&1 &
-					/etc/init.d/dnsmasq reload >/dev/null 2>&1 &
-					echo '{ "ok": true, "message": "Dnsproxy (#5453) + Dnsmasq 已联动开启，PassWall2 已自动暂停" }'
+					/etc/init.d/dnsproxy restart >/dev/null 2>&1 || true
+					sleep 1
+					if pidof dnsproxy >/dev/null 2>&1; then
+						uci set dhcp.@dnsmasq[0].noresolv='1'
+						uci -q del_list dhcp.@dnsmasq[0].server='127.0.0.1#5453' || true
+						uci add_list dhcp.@dnsmasq[0].server='127.0.0.1#5453'
+						[ -n "$filter_aaaa" ] && uci set dhcp.@dnsmasq[0].filter_aaaa="$filter_aaaa"
+						[ -n "$allservers" ] && uci set dhcp.@dnsmasq[0].allservers="$allservers"
+						uci commit dhcp
+						/etc/init.d/dnsmasq reload >/dev/null 2>&1 &
+						echo '{ "ok": true, "message": "Dnsproxy 已确认启动，Dnsmasq (#5453) 联动生效，PassWall2 已暂停" }'
+					else
+						uci -q set dnsproxy.global.enabled='0' || true
+						uci -q commit dnsproxy || true
+						uci -q del_list dhcp.@dnsmasq[0].server='127.0.0.1#5453' || true
+						uci set dhcp.@dnsmasq[0].noresolv='0'
+						[ -n "$filter_aaaa" ] && uci set dhcp.@dnsmasq[0].filter_aaaa="$filter_aaaa"
+						[ -n "$allservers" ] && uci set dhcp.@dnsmasq[0].allservers="$allservers"
+						uci commit dhcp
+						/etc/init.d/dnsmasq reload >/dev/null 2>&1 &
+						echo '{ "ok": false, "message": "Dnsproxy 启动失败（1 秒后未检测到进程），已保持 dnsmasq noresolv=0 防止断网，请检查 DoH 上游或 Bootstrap 格式" }'
+					fi
 				else
 					uci -q set dnsproxy.global.enabled='0' || true
 					uci -q commit dnsproxy || true
 					uci -q del_list dhcp.@dnsmasq[0].server='127.0.0.1#5453' || true
 					uci set dhcp.@dnsmasq[0].noresolv='0'
 					[ -n "$filter_aaaa" ] && uci set dhcp.@dnsmasq[0].filter_aaaa="$filter_aaaa"
+					[ -n "$allservers" ] && uci set dhcp.@dnsmasq[0].allservers="$allservers"
 					uci commit dhcp
 					/etc/init.d/dnsproxy stop >/dev/null 2>&1 || true
 					/etc/init.d/dnsmasq reload >/dev/null 2>&1 &
@@ -999,7 +1481,7 @@ EOF
 				;;
 			export_uci)
 				dump=""
-				for cfg in network firewall dhcp dnsproxy ua3f fancontrol; do
+				for cfg in network firewall dhcp dnsproxy ua3f fancontrol passwall2; do
 					if [ -f "/etc/config/${cfg}" ]; then
 						dump="${dump}===== /etc/config/${cfg} =====
 $(uci -q export "$cfg" 2>/dev/null)

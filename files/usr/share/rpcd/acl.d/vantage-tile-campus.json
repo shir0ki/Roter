@@ -1,6 +1,6 @@
 {
   "vantage-tile-campus": {
-    "description": "Vantage tile for campus anti-detection, fan and LED status",
+    "description": "Vantage tile for campus anti-detection, real online devices, fan and LED status",
     "read": {
       "ubus": {
         "vantage.tile.campus": [

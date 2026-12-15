@@ -1,5 +1,5 @@
 #!/bin/sh
-# Vantage Tile Provider v1: vantage.tile.proxy (DNS + PassWall2)
+# Vantage Tile Provider v1: vantage.tile.proxy (PassWall2 + DNS)
 . /usr/share/libubox/jshn.sh
 
 case "$1" in
@@ -20,32 +20,36 @@ case "$1" in
 				dp_run=0
 				pidof dnsproxy >/dev/null 2>&1 && dp_run=1
 				aaaa="$(uci -q get dhcp.@dnsmasq[0].filter_aaaa || echo 0)"
+				alls="$(uci -q get dhcp.@dnsmasq[0].allservers || echo 0)"
 
 				if [ "$pw_en" = "1" ]; then
 					tile_state="ok"
 					tile_note="PassWall2 接管"
 					proxy_txt="$node_rem"
 					dns_txt="PassWall2 内置分流"
+					target_page="admin/vantage-easy#proxy"
 				elif [ "$dp_en" = "1" ] || [ "$dp_run" = "1" ]; then
 					tile_state="ok"
 					tile_note="Dnsproxy DoH 运行中"
 					proxy_txt="已暂停（省内存）"
 					dns_txt="dnsproxy (#5453)"
+					target_page="admin/vantage-easy#network"
 				else
 					tile_state="idle"
 					tile_note="默认直连"
 					proxy_txt="已暂停"
 					dns_txt="系统默认 DNS"
+					target_page="admin/vantage-easy#network"
 				fi
 
 				json_init
 				json_add_int "v" 1
-				json_add_string "title" "DNS 与代理"
+				json_add_string "title" "代理与 DNS"
 				json_add_string "icon" "globe"
 				json_add_string "state" "$tile_state"
 				json_add_string "note" "$tile_note"
 				json_add_int "every" 10
-				json_add_string "page" "admin/vantage-easy#dns"
+				json_add_string "page" "$target_page"
 
 				json_add_array "items"
 				json_add_object ""
@@ -54,7 +58,7 @@ case "$1" in
 				json_close_object
 				json_add_object ""
 				json_add_string "label" "DNS 引擎"
-				json_add_string "text" "${dns_txt} · AAAA:${aaaa}"
+				json_add_string "text" "${dns_txt} · AAAA:${aaaa} · 竞速:${alls}"
 				json_close_object
 				json_close_array
 				json_dump
