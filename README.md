@@ -5,6 +5,8 @@
 - **风扇温控插件**：[`xlucien/gl-mt3600be-fan-control`](https://github.com/xlucien/gl-mt3600be-fan-control)
 - **拨动开关与复位键插件**：[`xlucien/gl-mt3600be-toggle-switch`](https://github.com/xlucien/gl-mt3600be-toggle-switch)
 - **常用基础工具**：`zram-swap`、`dnsproxy`、`luci-app-passwall2`（仅预装空插件，不含个人节点或隐私配置）
+- **Vantage Easy（校园网 / 科学上网极简控制台）**：`files/` 内置分区版界面、原生内核 L3 防检测（`90-campus-ttl.nft`：TTL 归一化 + SYN TS 重置 + 全未分片 IP ID 归零）、宵禁与 Portal 感知看门狗（`campus-watchdog.sh`，含 `UA3F` 仅接管 `80/8080/49155` 明文 HTTP 端口的内核直通保护）以及 MTK Wi-Fi 7/MLO 补丁（`vantage-mtk-patch.sh`）。
+- **按设备流量监控（可选装）**：[`timsaya/openwrt-bandix`](https://github.com/timsaya/openwrt-bandix) + [`luci-app-bandix`](https://github.com/timsaya/luci-app-bandix)（Linux 6.12 原生支持 `tcx` eBPF，刷机后可从其 Release 安装 `aarch64_cortex-a53` `.apk` 包）。
 - **开机预设**：时区 `Asia/Shanghai`（CST-8），默认后台管理 IP `192.168.8.1`
 
 ## 工作流说明

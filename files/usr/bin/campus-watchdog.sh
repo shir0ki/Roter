@@ -20,6 +20,11 @@ curfew=0
 [ -f "$STATE" ] && . "$STATE"
 now="$(date +%s)"
 
+if nft list chain inet UA3F PREROUTING >/dev/null 2>&1; then
+	nft list chain inet UA3F PREROUTING | grep -q "80, 8080" || nft insert rule inet UA3F PREROUTING tcp dport != { 80, 8080, 49155 } counter return >/dev/null 2>&1
+	nft list chain inet UA3F OUTPUT | grep -q "80, 8080" || nft insert rule inet UA3F OUTPUT tcp dport != { 80, 8080, 49155 } counter return >/dev/null 2>&1
+fi
+
 wan_json="$(ubus call network.interface.wan status 2>/dev/null || echo '')"
 echo "$wan_json" | grep -q '"up": true' || exit 0
 
@@ -40,6 +45,7 @@ if [ "$c204" = "204" ]; then
 	exit 0
 fi
 
+# Portal redirect (302/200) means auth page or curfew notice, NOT a blackhole
 if [ "$c204" = "302" ] || [ "$c204" = "200" ] || [ "$c204" = "301" ]; then
 	if [ "$fails" -gt 0 ]; then
 		log_msg "INFO: captive portal detected (http=$c204, ip=$wan_ip), skipping ifup wan"
@@ -57,6 +63,7 @@ if [ "$cbaidu" = "200" ]; then
 	exit 0
 fi
 
+# If already in curfew sleep mode, wait silently until campus restores network
 if [ "$curfew" = "1" ]; then
 	exit 0
 fi

@@ -11,6 +11,38 @@ sanitize_host() { printf '%s' "$1" | tr -cd 'a-zA-Z0-9._:-' | head -c 128; }
 sanitize_url() { printf '%s' "$1" | tr -cd 'a-zA-Z0-9._:/?=&@+%-[\]' | head -c 256; }
 sanitize_port() { printf '%s' "$1" | tr -cd '0-9-' | head -c 11; }
 sanitize_mac() { printf '%s' "$1" | tr -cd 'a-fA-F0-9:' | head -c 17; }
+
+# Debounced single-instance PassWall2 restart (merges rapid device toggles into 1 restart)
+schedule_pw2_restart() {
+	local req_tok
+	req_tok="$(date +%s 2>/dev/null || echo 1)_$$_$(awk 'BEGIN{srand();print int(rand()*100000)}' 2>/dev/null || echo 0)"
+	printf '%s\n' "$req_tok" > /tmp/pw2_restart.req
+	if [ -d /tmp/pw2_restart.lock ]; then
+		if [ -n "$(find /tmp/pw2_restart.lock -maxdepth 0 -mmin +1 2>/dev/null)" ]; then
+			rmdir /tmp/pw2_restart.lock 2>/dev/null || true
+		fi
+	fi
+	if mkdir /tmp/pw2_restart.lock 2>/dev/null; then
+		(
+			trap 'rmdir /tmp/pw2_restart.lock 2>/dev/null || true' EXIT
+			while true; do
+				local t1 t2
+				t1="$(cat /tmp/pw2_restart.req 2>/dev/null || echo '')"
+				[ -z "$t1" ] && break
+				sleep 2
+				t2="$(cat /tmp/pw2_restart.req 2>/dev/null || echo '')"
+				if [ "$t1" = "$t2" ]; then
+					/etc/init.d/passwall2 restart >/dev/null 2>&1 || true
+					t2="$(cat /tmp/pw2_restart.req 2>/dev/null || echo '')"
+					if [ "$t1" = "$t2" ]; then
+						rm -f /tmp/pw2_restart.req
+						break
+					fi
+				fi
+			done
+		) >/dev/null 2>&1 </dev/null &
+	fi
+}
 sanitize_hostname() { printf '%s' "$1" | tr -cd 'a-zA-Z0-9._*-' | head -c 64; }
 sanitize_id() { printf '%s' "$1" | tr -cd 'a-zA-Z0-9_@\[\]-' | head -c 64; }
 
@@ -288,6 +320,193 @@ read_wan_runtime() {
 	[ -z "$wan_gw" ] && wan_gw="--"
 }
 
+pw2_check_net_fn() {
+	tmp_cn="/tmp/ve_chk_cn_$$"
+	tmp_fg="/tmp/ve_chk_fg_$$"
+	(
+		out="$(curl -s -o /dev/null --connect-timeout 3 --max-time 3 -w '%{http_code} %{time_total}' 'http://connect.rom.miui.com/generate_204' 2>/dev/null || echo '000 0')"
+		printf '%s' "$out" | awk '{ printf "%d %d", $1+0, ($2+0)*1000+0.5 }' > "$tmp_cn"
+	) &
+	pid_cn=$!
+	(
+		out="$(curl -s -o /dev/null --connect-timeout 3 --max-time 3 -w '%{http_code} %{time_total}' 'https://www.google.com/generate_204' 2>/dev/null || echo '000 0')"
+		printf '%s' "$out" | awk '{ printf "%d %d", $1+0, ($2+0)*1000+0.5 }' > "$tmp_fg"
+	) &
+	pid_fg=$!
+	wait "$pid_cn" 2>/dev/null || true
+	wait "$pid_fg" 2>/dev/null || true
+	cn_raw="$(cat "$tmp_cn" 2>/dev/null || echo '0 0')"
+	fg_raw="$(cat "$tmp_fg" 2>/dev/null || echo '0 0')"
+	rm -f "$tmp_cn" "$tmp_fg"
+	CN_RAW="$cn_raw" FG_RAW="$fg_raw" ucode -e '
+		function parse_probe(raw) {
+			let p = split(trim(raw || ""), /\s+/);
+			let code = int(p[0] || "0");
+			let ms = int(p[1] || "0");
+			let ok = (code >= 200 && code < 400);
+			return { ok, code, ms };
+		}
+		print(sprintf("%J", {
+			ok: true,
+			cn: parse_probe(getenv("CN_RAW")),
+			foreign: parse_probe(getenv("FG_RAW"))
+		}));
+	' 2>/dev/null
+}
+
+pw2_guard_status_fn() {
+	# 1. Campus anti-detection (nftables campus_ttl_out + UA3F + HNAT)
+	nft_out="$(nft list chain inet fw4 campus_ttl_out 2>/dev/null || true)"
+	ttl_ok=0
+	ttl_pkts=0
+	if [ -n "$nft_out" ] && echo "$nft_out" | grep -q 'ip ttl set 64'; then
+		ttl_ok=1
+		ttl_pkts="$(echo "$nft_out" | awk '/counter packets/ { for (i=1;i<=NF;i++) if ($i=="packets") { s+=$(i+1); break } } END { print s+0 }')"
+	fi
+
+	ua3f_run=0
+	pidof ua3f >/dev/null 2>&1 && ua3f_run=1
+
+	hnat_on=0
+	if [ -r /sys/kernel/debug/hnat/hook_toggle ]; then
+		hv="$(cat /sys/kernel/debug/hnat/hook_toggle 2>/dev/null | tr -dc '0-9')"
+		[ "$hv" = "1" ] && hnat_on=1
+	fi
+
+	# 2. Available RAM (MB)
+	mem_avail_mb="$(awk '/^MemAvailable:/ { printf "%d", $2/1024 }' /proc/meminfo 2>/dev/null || echo 0)"
+
+	# 3. Resolve active single proxy node IP (10-min /tmp cache)
+	pw_en="$(uci -q get passwall2.@global[0].enabled || echo 0)"
+	g_node="$(uci -q get passwall2.@global[0].node || echo nil)"
+	m_node="$(uci -q get passwall2.@global[0].merlin_node || echo '')"
+	real_node=""
+	if [ -n "$m_node" ] && [ -n "$(uci -q get "passwall2.${m_node}.address" || true)" ]; then
+		real_node="$m_node"
+	elif [ "$g_node" != "nil" ]; then
+		g_proto="$(uci -q get "passwall2.${g_node}.protocol" || echo '')"
+		if [ "$g_proto" = "_shunt" ]; then
+			real_node="$(uci -q get "passwall2.${g_node}.default_node" || echo '')"
+		else
+			real_node="$g_node"
+		fi
+	fi
+	node_addr="$(uci -q get "passwall2.${real_node}.address" 2>/dev/null || echo '')"
+	node_ips=""
+	if [ -n "$node_addr" ]; then
+		if echo "$node_addr" | grep -qE '^([0-9]{1,3}\.){3}[0-9]{1,3}$'; then
+			node_ips="$node_addr"
+		else
+			now_s="$(date +%s 2>/dev/null || echo 0)"
+			c_ts=0; c_addr=""; c_ips=""
+			[ -r /tmp/ve_node_ip.cache ] && read -r c_ts c_addr c_ips < /tmp/ve_node_ip.cache 2>/dev/null || true
+			if [ "$c_addr" = "$node_addr" ] && [ $((now_s - c_ts)) -lt 600 ] && [ -n "$c_ips" ]; then
+				node_ips="$c_ips"
+			elif command -v nslookup >/dev/null 2>&1; then
+				node_ips="$(nslookup "$node_addr" 2>/dev/null | awk '/^Address( 1)?:/ {print $NF}' | grep -E '^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$' | tr '\n' ',' | sed 's/,$//')"
+				[ -n "$node_ips" ] && printf '%s %s %s\n' "$now_s" "$node_addr" "$node_ips" > /tmp/ve_node_ip.cache 2>/dev/null || true
+			fi
+		fi
+	fi
+
+	# 4. Count conntrack proxy vs direct public connections (+ UDP / non-443 proxy flows)
+	ct_line="0 0 0 0 0"
+	if [ -r /proc/net/nf_conntrack ]; then
+		ct_line="$(awk -v nips="$node_ips" '
+		BEGIN {
+			n = split(nips, a, ",")
+			for (i=1; i<=n; i++) if (a[i] != "") isn[a[i]] = 1
+		}
+		function is_priv(ip) {
+			return (ip ~ /^(10\.|127\.|192\.168\.|169\.254\.|100\.(6[4-9]|[7-9][0-9]|1[0-1][0-9]|12[0-7])\.|172\.(1[6-9]|2[0-9]|3[0-1])\.|22[4-9]\.|23[0-9]\.|24[0-9]\.|25[0-5]\.|fe80:|fc|fd|::1$|ff)/)
+		}
+		{
+			dst=""; dport=""; proto=$3; bytes=0
+			for (i=1; i<=NF; i++) {
+				if (dst == "" && index($i, "dst=") == 1) dst = substr($i, 5)
+				else if (dport == "" && index($i, "dport=") == 1) dport = substr($i, 7)
+				else if (index($i, "bytes=") == 1) bytes += substr($i, 7) + 0
+			}
+			if (dst == "" || is_priv(dst)) next
+			if (dst in isn) {
+				p_cnt++; p_bytes += bytes
+				if (proto == "udp" || (dport != "" && dport != "443" && dport != "80")) p_alt++
+			} else {
+				d_cnt++; d_bytes += bytes
+			}
+		}
+		END { printf "%d %d %.0f %.0f %d", p_cnt+0, d_cnt+0, p_bytes+0, d_bytes+0, p_alt+0 }
+		' /proc/net/nf_conntrack 2>/dev/null || echo '0 0 0 0 0')"
+	fi
+
+	PW_EN="$pw_en" TTL_OK="$ttl_ok" TTL_PKTS="$ttl_pkts" UA3F_RUN="$ua3f_run" HNAT_ON="$hnat_on" MEM_MB="$mem_avail_mb" CT_LINE="$ct_line" ucode -e '
+		let pw_en = getenv("PW_EN") == "1";
+		let ttl_ok = getenv("TTL_OK") == "1";
+		let ttl_pkts = int(getenv("TTL_PKTS") || "0");
+		let ua3f_run = getenv("UA3F_RUN") == "1";
+		let hnat_on = getenv("HNAT_ON") == "1";
+		let mem_mb = int(getenv("MEM_MB") || "0");
+		let ct = split(trim(getenv("CT_LINE") || "0 0 0 0 0"), /\s+/);
+		let p_cnt = int(ct[0] || "0");
+		let d_cnt = int(ct[1] || "0");
+		let p_bytes = int(ct[2] || "0");
+		let d_bytes = int(ct[3] || "0");
+		let p_alt = int(ct[4] || "0");
+		let total_cnt = p_cnt + d_cnt;
+		let total_bytes = p_bytes + d_bytes;
+		let proxy_pct = 0;
+		if (total_bytes > 1048576) proxy_pct = int((p_bytes * 100) / total_bytes);
+		else if (total_cnt > 0) proxy_pct = int((p_cnt * 100) / total_cnt);
+
+		// Proxy-only risk score (0-100)
+		let score_share = 0;
+		if (pw_en && (p_cnt >= 10 || p_bytes >= 20971520)) {
+			score_share = int((proxy_pct * 52) / 100);
+			if (score_share > 52) score_share = 52;
+		} else if (pw_en && p_cnt > 0) {
+			score_share = int((proxy_pct * 15) / 100);
+		}
+		let score_conns = (p_cnt >= 40) ? 28 : ((p_cnt >= 20) ? 16 : ((p_cnt >= 8) ? 8 : (p_cnt > 0 ? 4 : 0)));
+		let score_alt = (p_alt >= 12) ? 20 : ((p_alt >= 4) ? 10 : (p_alt > 0 ? 4 : 0));
+		let score = score_share + score_conns + score_alt;
+		if (score > 100) score = 100;
+
+		let level = "ok";
+		let summary = "单节点代理特征平稳";
+		if (!pw_en) {
+			summary = "代理已关闭，当前全部直连";
+		} else if (proxy_pct >= 65 && (p_cnt >= 15 || p_bytes >= 52428800)) {
+			level = "warn";
+			summary = "单节点占比 " + proxy_pct + "%，疑似国内流量误走";
+		} else if (score >= 55) {
+			level = "warn";
+			summary = "单节点连接偏集中，建议排查分流";
+		} else if (mem_mb > 0 && mem_mb < 80) {
+			level = "warn";
+			summary = "可用内存偏低 (" + mem_mb + " MB)";
+		}
+
+		print(sprintf("%J", {
+			ok: true,
+			level,
+			summary,
+			score,
+			score_share,
+			score_conns,
+			score_alt,
+			p_alt,
+			ttl_ok,
+			ttl_pkts,
+			ua3f_run,
+			hnat_on,
+			mem_mb,
+			proxy_conns: p_cnt,
+			direct_conns: d_cnt,
+			proxy_pct
+		}));
+	' 2>/dev/null
+}
+
 read_pw2_panel() {
 	if ! command -v ucode >/dev/null 2>&1; then
 		echo '{ "ok": false, "devices": [], "shunts": {}, "log_enabled": "0", "counts": {"active":0,"online":0,"leases":0} }'
@@ -389,24 +608,79 @@ read_pw2_panel() {
 			});
 		}
 
+		let pw_enabled = c.get("passwall2", "@global[0]", "enabled") || "0";
 		let global_node = c.get("passwall2", "@global[0]", "node") || "nil";
+		let client_proxy = c.get("passwall2", "@global[0]", "client_proxy");
+		let acl_policy = (client_proxy == "0") ? "whitelist" : "blacklist";
+		let saved_merlin_mode = c.get("passwall2", "@global[0]", "merlin_mode") || "";
+		let saved_merlin_node = c.get("passwall2", "@global[0]", "merlin_node") || "";
 		let node_proto = {};
 		let first_shunt = "";
 		let first_proxy = "";
+		let proxy_nodes = [];
+		let proxy_node_map = {};
 		c.foreach("passwall2", "nodes", (s) => {
 			let nid = s[".name"];
 			let proto = s.protocol || "";
 			node_proto[nid] = proto;
 			if (proto == "_shunt") {
-				if (!first_shunt) first_shunt = nid;
-			} else if (proto != "_direct" && proto != "_blackhole") {
+				if (!first_shunt || nid == "rulenode") first_shunt = nid;
+			} else if (proto != "_direct" && proto != "_blackhole" && proto != "_balancing" && proto != "_urltest") {
 				if (!first_proxy) first_proxy = nid;
+				let item = {
+					id: nid,
+					remarks: s.remarks || s.address || nid,
+					protocol: proto || s.type || "",
+					address: s.address || "",
+					port: s.port || ""
+				};
+				push(proxy_nodes, item);
+				proxy_node_map[nid] = item;
 			}
 		});
 
-		function classify_mode(enabled, node_val, tcp_on, udp_on) {
-			if (enabled == "1" && !tcp_on && !udp_on) return "direct";
-			let eff = (enabled == "1" && node_val && node_val != "default") ? node_val : global_node;
+		let shunt_id = (global_node && node_proto[global_node] == "_shunt") ? global_node : first_shunt;
+		let shunt_def = shunt_id ? (c.get("passwall2", shunt_id, "default_node") || "") : "";
+		let shunt_hardened = false;
+		if (shunt_id) {
+			let wip = c.get("passwall2", shunt_id, "write_ipset_direct") || "0";
+			let cn_r = c.get("passwall2", shunt_id, "CN") || "";
+			let priv_r = c.get("passwall2", shunt_id, "PrivateIP") || "";
+			shunt_hardened = (wip == "1" && cn_r == "_direct" && priv_r == "_direct");
+		}
+
+		let active_node = "";
+		if (saved_merlin_node && proxy_node_map[saved_merlin_node]) active_node = saved_merlin_node;
+		else if (global_node && proxy_node_map[global_node]) active_node = global_node;
+		else if (shunt_def && proxy_node_map[shunt_def]) active_node = shunt_def;
+		else active_node = first_proxy;
+
+		let merlin_mode = saved_merlin_mode;
+		if (merlin_mode != "cn_whitelist" && merlin_mode != "device_whitelist" && merlin_mode != "global") {
+			if (acl_policy == "whitelist") merlin_mode = "device_whitelist";
+			else if (global_node && global_node != "nil" && node_proto[global_node] != "_shunt") merlin_mode = "global";
+			else merlin_mode = "cn_whitelist";
+		}
+
+		let cap_until = 0;
+		let cf = open("/tmp/ve_pw2_capture_until", "r");
+		if (cf) {
+			cap_until = int(trim(cf.read("all") || "0"));
+			cf.close();
+		}
+
+		function classify_mode(enabled, rule_mode, node_val, tcp_on, udp_on) {
+			if (enabled != "1") {
+				if (acl_policy == "whitelist") return "direct";
+				if (!global_node || global_node == "nil") return "direct";
+				return (node_proto[global_node] == "_shunt") ? "shunt" : "global";
+			}
+			if (rule_mode == "0" || (!tcp_on && !udp_on)) return "direct";
+			if (rule_mode == "2") {
+				if (!global_node || global_node == "nil") return "direct";
+				return (node_proto[global_node] == "_shunt") ? "shunt" : "global";
+			}
+			let eff = (node_val && node_val != "default") ? node_val : global_node;
 			if (!eff || eff == "nil") return "direct";
 			if (node_proto[eff] == "_shunt") return "shunt";
 			return "global";
@@ -421,10 +695,11 @@ read_pw2_panel() {
 				id: s[".name"],
 				remarks: s.remarks || s[".name"],
 				enabled: s.enabled == "1" ? "1" : "0",
+				rule_mode: s.mode || "",
 				sources: srcs,
 				node: s.node || "default",
-				tcp_no_redir: s.tcp_no_redir_ports || "default",
-				udp_no_redir: s.udp_no_redir_ports || "default"
+				tcp_no_redir: s.tcp_no_redir_ports || "",
+				udp_no_redir: s.udp_no_redir_ports || ""
 			});
 		});
 
@@ -451,15 +726,17 @@ read_pw2_panel() {
 			let rule_id = "";
 			let remarks = n.hostname;
 			let acl_en = "0";
+			let rmode = "";
 			if (hit) {
 				rule_id = hit.id;
 				remarks = hit.remarks || n.hostname;
 				node = hit.node || "default";
 				acl_en = hit.enabled;
-				tcp_on = (hit.tcp_no_redir == "disable") ? 0 : 1;
-				udp_on = (hit.udp_no_redir == "disable") ? 0 : 1;
+				rmode = hit.rule_mode || "";
+				tcp_on = (hit.tcp_no_redir == "1:65535" || hit.tcp_no_redir == "disable" || rmode == "0") ? 0 : 1;
+				udp_on = (hit.udp_no_redir == "1:65535" || hit.udp_no_redir == "disable" || rmode == "0") ? 0 : 1;
 			}
-			let mode = classify_mode(acl_en, node, tcp_on, udp_on);
+			let mode = classify_mode(acl_en, rmode, node, tcp_on, udp_on);
 			push(devices, {
 				state: n.state,
 				online: 1,
@@ -482,9 +759,10 @@ read_pw2_panel() {
 
 		for (let a in acls) {
 			if (matched_acl[a.id]) continue;
-			let tcp_on = (a.tcp_no_redir == "disable") ? 0 : 1;
-			let udp_on = (a.udp_no_redir == "disable") ? 0 : 1;
-			let mode = classify_mode(a.enabled, a.node, tcp_on, udp_on);
+			let rmode = a.rule_mode || "";
+			let tcp_on = (a.tcp_no_redir == "1:65535" || a.tcp_no_redir == "disable" || rmode == "0") ? 0 : 1;
+			let udp_on = (a.udp_no_redir == "1:65535" || a.udp_no_redir == "disable" || rmode == "0") ? 0 : 1;
+			let mode = classify_mode(a.enabled, rmode, a.node, tcp_on, udp_on);
 			push(devices, {
 				state: "offline",
 				online: 0,
@@ -531,10 +809,17 @@ read_pw2_panel() {
 		let log_lvl = c.get("passwall2", "@global[0]", "loglevel") || "warning";
 		print(sprintf("%J", {
 			ok: true,
+			pw_enabled,
+			merlin_mode,
+			active_node,
+			proxy_nodes,
+			shunt_hardened,
+			capture_until: cap_until,
 			log_enabled: log_en,
 			log_level: log_lvl,
 			wifi_freq_5g,
 			counts: { active: active_cnt, online: online_cnt, leases: lease_count },
+			acl_policy,
 			devices,
 			shunts
 		}));
@@ -894,6 +1179,11 @@ case "$1" in
 		"rule_id": "", "remarks": "", "source": "",
 		"mode": "default", "node": "default", "tcp_on": "1", "udp_on": "1"
 	},
+	"set_pw2_policy": { "policy": "blacklist" },
+	"pw2_check_net": {},
+	"pw2_guard_status": {},
+	"set_pw2_merlin": { "enabled": "1", "mode": "cn_whitelist", "node": "" },
+	"pw2_capture_60s": { "action": "start" },
 	"set_pw2_shunt": { "group": "DirectFront", "action": "add", "domain": "" },
 	"set_pw2_log": { "enabled": "1" },
 	"campus_health": {},
@@ -943,6 +1233,187 @@ EOF
 			pw2_conns)
 				read_pw2_conns
 				;;
+			pw2_check_net)
+				pw2_check_net_fn
+				;;
+			pw2_guard_status)
+				pw2_guard_status_fn
+				;;
+			pw2_capture_60s)
+				json_get_var action action
+				if [ ! -f /etc/config/passwall2 ]; then
+					echo '{ "ok": false, "message": "未找到 /etc/config/passwall2" }'
+					exit 0
+				fi
+				if [ "$action" = "stop" ]; then
+					rm -f /tmp/ve_pw2_capture_until /tmp/ve_pw2_capture.token
+					uci -q set passwall2.@global[0].log_node='0' || true
+					uci -q commit passwall2 || true
+					schedule_pw2_restart
+					echo '{ "ok": true, "active": false, "capture_until": 0, "message": "已停止抓取并关闭访问日志" }'
+				else
+					now_s="$(date +%s 2>/dev/null || echo 0)"
+					until_s=$((now_s + 65))
+					tok="${now_s}_$$"
+					printf '%s' "$until_s" > /tmp/ve_pw2_capture_until
+					printf '%s' "$tok" > /tmp/ve_pw2_capture.token
+					uci -q set passwall2.@global[0].log_node='1' || true
+					uci -q set passwall2.@global[0].loglevel='info' || true
+					uci -q commit passwall2 || true
+					schedule_pw2_restart
+					(
+						sleep 65
+						cur_tok="$(cat /tmp/ve_pw2_capture.token 2>/dev/null || echo '')"
+						if [ "$cur_tok" = "$tok" ]; then
+							rm -f /tmp/ve_pw2_capture_until /tmp/ve_pw2_capture.token
+							uci -q set passwall2.@global[0].log_node='0' || true
+							uci -q commit passwall2 || true
+							/etc/init.d/passwall2 restart >/dev/null 2>&1 || true
+						fi
+					) >/dev/null 2>&1 &
+					echo '{ "ok": true, "active": true, "capture_until": '"$until_s"', "message": "已开启 60 秒临时抓取，到点自动关闭日志释放内存" }'
+				fi
+				;;
+			set_pw2_merlin)
+				json_get_var enabled enabled
+				json_get_var mode mode
+				json_get_var node node
+				if [ ! -f /etc/config/passwall2 ]; then
+					echo '{ "ok": false, "message": "未找到 /etc/config/passwall2" }'
+					exit 0
+				fi
+				if [ "$enabled" = "1" ] && [ -f /etc/config/dnsproxy ]; then
+					uci -q set dnsproxy.global.enabled='0' || true
+					uci -q commit dnsproxy || true
+					/etc/init.d/dnsproxy stop >/dev/null 2>&1 || true
+					uci -q del_list dhcp.@dnsmasq[0].server='127.0.0.1#5453' || true
+					uci set dhcp.@dnsmasq[0].noresolv='0'
+					uci commit dhcp
+					/etc/init.d/dnsmasq reload >/dev/null 2>&1 || true
+				fi
+				M_EN="$enabled" M_MODE="$mode" M_NODE="$node" ucode -e '
+					import { cursor } from "uci";
+					let c = cursor();
+					let en = getenv("M_EN");
+					let mode = getenv("M_MODE") || "cn_whitelist";
+					let req_node = getenv("M_NODE") || "";
+					if (en != "0" && en != "1") en = c.get("passwall2", "@global[0]", "enabled") || "0";
+
+					let shunt_id = "";
+					let first_proxy = "";
+					let proxy_map = {};
+					c.foreach("passwall2", "nodes", (s) => {
+						let nid = s[".name"];
+						let proto = s.protocol || "";
+						if (proto == "_shunt") {
+							if (!shunt_id || nid == "rulenode") shunt_id = nid;
+						} else if (proto != "_direct" && proto != "_blackhole" && proto != "_balancing" && proto != "_urltest") {
+							proxy_map[nid] = s.remarks || nid;
+							if (!first_proxy) first_proxy = nid;
+						}
+					});
+
+					let saved_node = c.get("passwall2", "@global[0]", "merlin_node") || "";
+					let active_node = "";
+					if (req_node && proxy_map[req_node]) active_node = req_node;
+					else if (saved_node && proxy_map[saved_node]) active_node = saved_node;
+					else active_node = first_proxy;
+
+					if (en == "1" && !active_node) {
+						print(sprintf("%J", { ok: false, message: "未找到可用节点，请先在原版 PassWall2 添加节点" }));
+						exit(0);
+					}
+
+					if (!shunt_id) {
+						shunt_id = "rulenode";
+						c.set("passwall2", shunt_id, "nodes");
+						c.set("passwall2", shunt_id, "remarks", "国内直连分流核心");
+						c.set("passwall2", shunt_id, "type", "Xray");
+						c.set("passwall2", shunt_id, "protocol", "_shunt");
+					}
+					function list_has_entries(raw) {
+						if (!raw) return false;
+						let arr = type(raw) == "array" ? raw : split(raw, /\r?\n/);
+						for (let ln in arr) {
+							let t = trim(ln);
+							if (length(t) > 0 && substr(t, 0, 1) != "#") return true;
+						}
+						return false;
+					}
+					function rule_non_empty(rname) {
+						if (!c.get("passwall2", rname)) return false;
+						return list_has_entries(c.get("passwall2", rname, "domain_list"))
+							|| list_has_entries(c.get("passwall2", rname, "ip_list"));
+					}
+					function bind_if_non_empty(rname, target) {
+						if (rule_non_empty(rname)) c.set("passwall2", shunt_id, rname, target);
+						else c.delete("passwall2", shunt_id, rname);
+					}
+
+					// Enforce domestic direct kernel bypass & private IP direct; NEVER bind empty shunt_rules!
+					c.set("passwall2", shunt_id, "PrivateIP", "_direct");
+					bind_if_non_empty("CN", "_direct");
+					bind_if_non_empty("DirectFront", "_direct");
+					bind_if_non_empty("DirectGame", "_direct");
+					c.set("passwall2", shunt_id, "domainStrategy", "IPOnDemand");
+					c.set("passwall2", shunt_id, "domainMatcher", "hybrid");
+					c.set("passwall2", shunt_id, "write_ipset_direct", "1");
+					c.set("passwall2", shunt_id, "enable_geoview_ip", "1");
+					if (active_node) {
+						c.set("passwall2", shunt_id, "default_node", active_node);
+						bind_if_non_empty("ProxyFront", "_default");
+						bind_if_non_empty("ProxyGame", "_default");
+						c.set("passwall2", "@global[0]", "merlin_node", active_node);
+					}
+
+					c.set("passwall2", "@global[0]", "merlin_mode", mode);
+					c.set("passwall2", "@global[0]", "enabled", en);
+					c.set("passwall2", "@global[0]", "acl_enable", "1");
+
+					let mode_lbl = "大陆白名单（国内内核直连）";
+					if (mode == "global") {
+						mode_lbl = "全局代理（临时排障）";
+						c.set("passwall2", "@global[0]", "client_proxy", "1");
+						if (active_node) c.set("passwall2", "@global[0]", "node", active_node);
+					} else if (mode == "device_whitelist") {
+						mode_lbl = "仅指定设备代理（最隐蔽）";
+						c.set("passwall2", "@global[0]", "client_proxy", "0");
+						c.set("passwall2", "@global[0]", "node", shunt_id);
+					} else {
+						c.set("passwall2", "@global[0]", "client_proxy", "1");
+						c.set("passwall2", "@global[0]", "node", shunt_id);
+					}
+					c.commit("passwall2");
+					let msg = (en == "1")
+						? ("已应用：" + mode_lbl + (active_node ? (" · " + proxy_map[active_node]) : ""))
+						: "科学上网已关闭，当前全部直连";
+					print(sprintf("%J", { ok: true, enabled: en, mode, active_node, message: msg }));
+				' 2>/dev/null
+				schedule_pw2_restart
+				;;
+			set_pw2_policy)
+				json_get_var policy policy
+				if [ ! -f /etc/config/passwall2 ]; then
+					echo '{ "ok": false, "message": "未找到 /etc/config/passwall2" }'
+					exit 0
+				fi
+				uci set passwall2.@global[0].acl_enable='1'
+				if [ "$policy" = "whitelist" ]; then
+					uci set passwall2.@global[0].client_proxy='0'
+					msg="已切换为【白名单模式】：默认全部设备直连，仅手动设为分流/全局的设备走代理"
+				else
+					policy="blacklist"
+					uci set passwall2.@global[0].client_proxy='1'
+					msg="已切换为【黑名单模式】：默认设备走分流代理，仅手动设为直连的设备跳过代理"
+				fi
+				uci commit passwall2
+				schedule_pw2_restart
+				json_init
+				json_add_boolean "ok" 1
+				json_add_string "policy" "$policy"
+				json_add_string "message" "$msg"
+				json_dump
+				;;
 			set_pw2_acl)
 				json_get_var rule_id rule_id
 				json_get_var remarks remarks
@@ -961,127 +1432,127 @@ EOF
 				safe_src="$(sanitize_host "$source")"
 				safe_rem="$(printf '%s' "${remarks:-$safe_src}" | tr -cd 'a-zA-Z0-9._ -' | head -c 48)"
 
-				if [ -n "$sec" ] && ! uci -q get "passwall2.${sec}" >/dev/null 2>&1; then
-					sec=""
-				fi
+				res_json="$(SEC="$sec" SRC="$safe_src" REM="$safe_rem" MODE="$mode" NODE="$node" TCP_ON="${tcp_on:-1}" UDP_ON="${udp_on:-1}" ucode -e '
+					import { cursor } from "uci";
+					let c = cursor();
+					let sec = getenv("SEC") || "";
+					let src = getenv("SRC") || "";
+					let rem = getenv("REM") || src || "Device";
+					let mode = getenv("MODE") || "shunt";
+					let node = getenv("NODE") || "default";
+					let tcp_on = (getenv("TCP_ON") != "0");
+					let udp_on = (getenv("UDP_ON") != "0");
 
-				if [ -z "$sec" ] && [ -n "$safe_src" ]; then
-					for aid in $(uci -q show passwall2 | sed -n 's/^passwall2\.\([^.=]*\)=acl_rule$/\1/p'); do
-						asrc="$(uci -q get "passwall2.${aid}.sources" || echo '')"
-						case " $asrc " in
-							*" $safe_src "*) sec="$aid"; break ;;
-						esac
-					done
-				fi
+					if (mode == "default") mode = "shunt";
+					if (mode == "proxy") mode = "global";
 
-				# Inspect PassWall2 global node, first _shunt node, and default non-_shunt proxy node
-				g_node="$(uci -q get passwall2.@global[0].node || echo nil)"
-				g_proto=""
-				[ -n "$g_node" ] && [ "$g_node" != "nil" ] && g_proto="$(uci -q get "passwall2.${g_node}.protocol" || echo '')"
+					if (sec && !c.get("passwall2", sec)) sec = "";
+					if (!sec && src) {
+						c.foreach("passwall2", "acl_rule", (s) => {
+							if (sec) return;
+							let raw = s.sources || "";
+							let arr = type(raw) == "array" ? raw : split(trim(raw), /[ \t,]+/);
+							for (let x in arr) {
+								if (x == src) { sec = s[".name"]; break; }
+							}
+						});
+					}
 
-				shunt_nid=""
-				proxy_nid=""
-				if [ "$g_proto" = "_shunt" ]; then
-					shunt_nid="$g_node"
-					for cand_k in default_node ProxyFront ProxyGame; do
-						cand_v="$(uci -q get "passwall2.${g_node}.${cand_k}" || echo '')"
-						if [ -n "$cand_v" ] && [ "$cand_v" != "nil" ] && [ "$cand_v" != "_direct" ] && [ "$cand_v" != "_blackhole" ] && [ "$cand_v" != "_default" ]; then
-							cp="$(uci -q get "passwall2.${cand_v}.protocol" || echo '')"
-							if [ "$cp" != "_shunt" ] && [ -n "$cp" ]; then
-								proxy_nid="$cand_v"
-								break
-							fi
-						fi
-					done
-				fi
-				for nid in $(uci -q show passwall2 | sed -n 's/^passwall2\.\([^.=]*\)=nodes$/\1/p'); do
-					np="$(uci -q get "passwall2.${nid}.protocol" || echo '')"
-					if [ "$np" = "_shunt" ]; then
-						[ -z "$shunt_nid" ] && shunt_nid="$nid"
-					elif [ "$np" != "_direct" ] && [ "$np" != "_blackhole" ] && [ -n "$np" ]; then
-						[ -z "$proxy_nid" ] && proxy_nid="$nid"
-					fi
-				done
+					let g_node = c.get("passwall2", "@global[0]", "node") || "nil";
+					let client_proxy = c.get("passwall2", "@global[0]", "client_proxy");
+					let acl_policy = (client_proxy == "0") ? "whitelist" : "blacklist";
+					let node_proto = {};
+					let node_rem = {};
+					let shunt_nid = "";
+					let proxy_nid = "";
+					c.foreach("passwall2", "nodes", (s) => {
+						let nid = s[".name"];
+						let np = s.protocol || "";
+						node_proto[nid] = np;
+						node_rem[nid] = s.remarks || nid;
+						if (np == "_shunt" && !shunt_nid) shunt_nid = nid;
+						else if (np != "_shunt" && np != "_direct" && np != "_blackhole" && np != "" && !proxy_nid) proxy_nid = nid;
+					});
 
-				# Normalize legacy mode names
-				[ "$mode" = "default" ] && mode="shunt"
-				[ "$mode" = "proxy" ] && mode="global"
+					let g_proto = (g_node && g_node != "nil") ? (node_proto[g_node] || "") : "";
+					if (g_proto == "_shunt") {
+						shunt_nid = g_node;
+						for (let k in ["default_node", "ProxyFront", "ProxyGame"]) {
+							let cv = c.get("passwall2", g_node, k);
+							if (cv && cv != "nil" && cv != "_direct" && cv != "_blackhole" && cv != "_default" && node_proto[cv] && node_proto[cv] != "_shunt") {
+								proxy_nid = cv;
+								break;
+							}
+						}
+					}
 
-				if [ "$mode" = "global" ]; then
-					target_node="$node"
-					if [ -z "$target_node" ] || [ "$target_node" = "default" ] || [ "$target_node" = "nil" ]; then
-						target_node="$proxy_nid"
-					else
-						tp="$(uci -q get "passwall2.${target_node}.protocol" || echo '')"
-						[ "$tp" = "_shunt" ] && target_node="$proxy_nid"
-					fi
-					if [ -z "$target_node" ]; then
-						echo '{ "ok": false, "message": "未找到可用的独立代理节点，请先在 PassWall2 添加代理节点或在「详情」中指定" }'
-						exit 0
-					fi
-				fi
+					let target_node = node;
+					if (mode == "global") {
+						if (!target_node || target_node == "default" || target_node == "nil" || node_proto[target_node] == "_shunt") {
+							target_node = proxy_nid;
+						}
+						if (!target_node) {
+							print(sprintf("%J", { ok: false, message: "未找到可用独立代理节点，请先在 PassWall2 添加节点" }));
+							exit(0);
+						}
+					}
 
-				if [ -z "$sec" ]; then
-					if [ "$mode" = "shunt" ] && [ "$g_proto" = "_shunt" ] && [ "${tcp_on:-1}" = "1" ] && [ "${udp_on:-1}" = "1" ]; then
-						echo '{ "ok": true, "message": "该设备已处于配置文件分流模式" }'
-						exit 0
-					fi
-					sec="$(uci add passwall2 acl_rule)"
-					uci set "passwall2.${sec}.remarks=${safe_rem:-Device}"
-					[ -n "$safe_src" ] && uci set "passwall2.${sec}.sources=${safe_src}"
-					uci set "passwall2.${sec}.interface=br-lan"
-				fi
+					c.set("passwall2", "@global[0]", "acl_enable", "1");
+					let msg = "";
 
-				if [ "$mode" = "direct" ]; then
-					uci set "passwall2.${sec}.enabled=1"
-					uci set "passwall2.${sec}.node=default"
-					uci set "passwall2.${sec}.tcp_no_redir_ports=disable"
-					uci set "passwall2.${sec}.udp_no_redir_ports=disable"
-					msg="已设为【直连】：该设备直接转发，不走代理"
-				elif [ "$mode" = "shunt" ]; then
-					if [ "$g_proto" = "_shunt" ]; then
-						uci set "passwall2.${sec}.enabled=1"
-						uci set "passwall2.${sec}.node=default"
-					elif [ -n "$shunt_nid" ]; then
-						uci set "passwall2.${sec}.enabled=1"
-						uci set "passwall2.${sec}.node=${shunt_nid}"
-					else
-						uci set "passwall2.${sec}.enabled=0"
-					fi
-					if [ "$tcp_on" = "0" ]; then
-						uci set "passwall2.${sec}.tcp_no_redir_ports=disable"
-					else
-						uci set "passwall2.${sec}.tcp_no_redir_ports=default"
-					fi
-					if [ "$udp_on" = "0" ]; then
-						uci set "passwall2.${sec}.udp_no_redir_ports=disable"
-					else
-						uci set "passwall2.${sec}.udp_no_redir_ports=default"
-					fi
-					msg="已设为【分流】：该设备按 PassWall2 配置文件智能分流"
+					if (acl_policy == "whitelist" && mode == "direct") {
+						if (sec) c.set("passwall2", sec, "enabled", "0");
+						msg = "已移出白名单（直连）";
+					} else if (acl_policy == "blacklist" && mode == "shunt" && g_proto == "_shunt" && tcp_on && udp_on && (node == "default" || node == g_node)) {
+						if (sec) c.set("passwall2", sec, "enabled", "0");
+						msg = "已恢复默认【分流】";
+					} else {
+						if (!sec) {
+							sec = c.add("passwall2", "acl_rule");
+							c.set("passwall2", sec, "remarks", rem);
+							if (src) c.set("passwall2", sec, "sources", [ src ]);
+							c.set("passwall2", sec, "interface", "br-lan");
+						}
+						c.set("passwall2", sec, "enabled", "1");
+						if (mode == "direct") {
+							c.set("passwall2", sec, "mode", "0");
+							c.set("passwall2", sec, "tcp_no_redir_ports", "1:65535");
+							c.set("passwall2", sec, "udp_no_redir_ports", "1:65535");
+							msg = "已设为【直连】";
+						} else if (mode == "shunt") {
+							if (g_proto == "_shunt" && (node == "default" || node == g_node)) {
+								c.set("passwall2", sec, "mode", "2");
+								c.set("passwall2", sec, "node", "default");
+							} else {
+								c.set("passwall2", sec, "mode", "1");
+								c.set("passwall2", sec, "node", shunt_nid || g_node);
+							}
+							c.set("passwall2", sec, "tcp_no_redir_ports", tcp_on ? "" : "1:65535");
+							c.set("passwall2", sec, "udp_no_redir_ports", udp_on ? "" : "1:65535");
+							c.set("passwall2", sec, "tcp_redir_ports", "1:65535");
+							c.set("passwall2", sec, "udp_redir_ports", "1:65535");
+							msg = (acl_policy == "whitelist") ? "已加入白名单【分流】" : "已设为【分流】";
+						} else {
+							c.set("passwall2", sec, "mode", "1");
+							c.set("passwall2", sec, "node", target_node);
+							c.set("passwall2", sec, "tcp_no_redir_ports", tcp_on ? "" : "1:65535");
+							c.set("passwall2", sec, "udp_no_redir_ports", udp_on ? "" : "1:65535");
+							c.set("passwall2", sec, "tcp_redir_ports", "1:65535");
+							c.set("passwall2", sec, "udp_redir_ports", "1:65535");
+							msg = "已设为【全局】(" + (node_rem[target_node] || target_node) + ")";
+						}
+					}
+
+					c.commit("passwall2");
+					print(sprintf("%J", { ok: true, rule_id: sec, mode: mode, policy: acl_policy, message: msg }));
+				' 2>/dev/null)"
+
+				if printf '%s' "$res_json" | grep -q '"ok":true'; then
+					schedule_pw2_restart
+					printf '%s\n' "$res_json"
 				else
-					uci set "passwall2.${sec}.enabled=1"
-					uci set "passwall2.${sec}.node=${target_node}"
-					if [ "$tcp_on" = "0" ]; then
-						uci set "passwall2.${sec}.tcp_no_redir_ports=disable"
-					else
-						uci set "passwall2.${sec}.tcp_no_redir_ports=default"
-					fi
-					if [ "$udp_on" = "0" ]; then
-						uci set "passwall2.${sec}.udp_no_redir_ports=disable"
-					else
-						uci set "passwall2.${sec}.udp_no_redir_ports=default"
-					fi
-					tn_rem="$(uci -q get "passwall2.${target_node}.remarks" || echo "$target_node")"
-					msg="已设为【全局】：该设备全部流量直走代理节点 (${tn_rem})"
+					printf '%s\n' "${res_json:-{ "ok": false, "message": "保存失败" }}"
 				fi
-
-				uci commit passwall2
-				/etc/init.d/passwall2 restart >/dev/null 2>&1 &
-				json_init
-				json_add_boolean "ok" 1
-				json_add_string "message" "$msg"
-				json_dump
 				;;
 			set_pw2_shunt)
 				json_get_var group group
@@ -1125,11 +1596,35 @@ EOF
 							clean = filter(clean, x => x != dom);
 						}
 
-						c.set("passwall2", sec, "domain_list", join("\n", clean));
+						if (length(clean) > 0) c.set("passwall2", sec, "domain_list", join("\n", clean));
+						else c.delete("passwall2", sec, "domain_list");
+
+						let has_dom = false;
+						for (let x in clean) {
+							if (length(x) > 0 && substr(x, 0, 1) != "#") { has_dom = true; break; }
+						}
+						let raw_ip = c.get("passwall2", sec, "ip_list") || "";
+						let ip_lines = type(raw_ip) == "array" ? raw_ip : split(raw_ip, /\r?\n/);
+						let has_ip = false;
+						for (let x in ip_lines) {
+							let tx = trim(x);
+							if (length(tx) > 0 && substr(tx, 0, 1) != "#") { has_ip = true; break; }
+						}
+						let has_any = has_dom || has_ip;
+						let target_val = (sec == "DirectFront" || sec == "DirectGame") ? "_direct"
+							: ((sec == "ProxyFront" || sec == "ProxyGame") ? "_default" : "");
+						if (target_val) {
+							c.foreach("passwall2", "nodes", (ns) => {
+								if ((ns.protocol || "") == "_shunt") {
+									if (has_any) c.set("passwall2", ns[".name"], sec, target_val);
+									else c.delete("passwall2", ns[".name"], sec);
+								}
+							});
+						}
 						c.commit("passwall2");
 						print(act == "add" ? ("added:" + dom) : "deleted");
 					' 2>/dev/null)"
-					/etc/init.d/passwall2 restart >/dev/null 2>&1 &
+					schedule_pw2_restart
 					json_init
 					json_add_boolean "ok" 1
 					json_add_string "message" "分流分组 ${group} 已更新 (${res}) 并重载 PassWall2"

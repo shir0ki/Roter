@@ -1,6 +1,6 @@
 {
   "luci-app-vantage-easy": {
-    "description": "Grant access to Vantage Easy v5.3 single-menu console",
+    "description": "Grant access to Vantage Easy console (Single-Node Split-Routing + Campus Anti-Detection)",
     "read": {
       "ubus": {
         "vantage.easy": [
@@ -10,7 +10,9 @@
           "campus_health",
           "test_dns",
           "diag",
-          "export_uci"
+          "export_uci",
+          "pw2_check_net",
+          "pw2_guard_status"
         ]
       }
     },
@@ -25,6 +27,7 @@
           "set_dnsproxy",
           "set_passwall2",
           "set_pw2_acl",
+          "set_pw2_policy",
           "set_pw2_shunt",
           "set_pw2_log",
           "set_hosts",
@@ -32,7 +35,9 @@
           "set_fan",
           "toggle_led",
           "set_upnp",
-          "set_portforward"
+          "set_portforward",
+          "set_pw2_merlin",
+          "pw2_capture_60s"
         ]
       }
     }
