@@ -4,6 +4,8 @@
 
 NFT_L3_FILE="/etc/nftables.d/90-campus-ttl.nft"
 NFT_L3_DIS="/etc/nftables.d/90-campus-ttl.nft.disabled"
+NFT_BYPASS_FILE="/etc/nftables.d/91-campus-bypass.nft"
+DEV_NAMES_FILE="/etc/vantage_device_names.json"
 WD_LOG="/tmp/campus-watchdog.log"
 CRON_FILE="/etc/crontabs/root"
 
@@ -197,6 +199,93 @@ NFTEOF
 		fi
 	fi
 	rm -f "${NFT_L3_FILE}.bak" 2>/dev/null || true
+	return 0
+}
+
+
+read_campus_bypass_state() {
+	bypass_ipv6=0
+	bypass_ntp=0
+	bypass_dns=0
+	bypass_ipv6_pkts="0"
+	bypass_ntp_pkts="0"
+	bypass_dns_pkts="0"
+
+	if [ -f "$NFT_BYPASS_FILE" ]; then
+		grep -qE '^[[:space:]]*[^#].*meta nfproto ipv6.*drop' "$NFT_BYPASS_FILE" 2>/dev/null && bypass_ipv6=1
+		grep -qE '^[[:space:]]*[^#].*udp dport 123.*redirect' "$NFT_BYPASS_FILE" 2>/dev/null && bypass_ntp=1
+		grep -qE '^[[:space:]]*[^#].*(th dport 53|dport 53).*redirect' "$NFT_BYPASS_FILE" 2>/dev/null && bypass_dns=1
+	fi
+
+	if command -v nft >/dev/null 2>&1; then
+		rs_bp="$(nft list ruleset 2>/dev/null)"
+		v6_l="$(printf '%s\n' "$rs_bp" | grep -E 'meta nfproto ipv6.*drop' | grep -E 'packets [0-9]+' | head -n 1)"
+		ntp_l="$(printf '%s\n' "$rs_bp" | grep -E 'udp dport 123.*redirect' | grep -E 'packets [0-9]+' | head -n 1)"
+		dns_l="$(printf '%s\n' "$rs_bp" | grep -E '(th dport 53|dport 53).*redirect' | grep -E 'packets [0-9]+' | head -n 1)"
+		[ -n "$v6_l" ] && bypass_ipv6_pkts="$(printf '%s' "$v6_l" | sed -n 's/.*packets \([0-9][0-9]*\).*/\1/p')"
+		[ -n "$ntp_l" ] && bypass_ntp_pkts="$(printf '%s' "$ntp_l" | sed -n 's/.*packets \([0-9][0-9]*\).*/\1/p')"
+		[ -n "$dns_l" ] && bypass_dns_pkts="$(printf '%s' "$dns_l" | sed -n 's/.*packets \([0-9][0-9]*\).*/\1/p')"
+		[ -z "$bypass_ipv6_pkts" ] && bypass_ipv6_pkts="0"
+		[ -z "$bypass_ntp_pkts" ] && bypass_ntp_pkts="0"
+		[ -z "$bypass_dns_pkts" ] && bypass_dns_pkts="0"
+	fi
+}
+
+write_campus_bypass_rules() {
+	want_v6="$1"
+	want_ntp="$2"
+	want_dns="$3"
+
+	mkdir -p /etc/nftables.d 2>/dev/null || true
+	[ -f "$NFT_BYPASS_FILE" ] && cp -f "$NFT_BYPASS_FILE" "${NFT_BYPASS_FILE}.bak" 2>/dev/null || true
+
+	if [ "$want_v6" != "1" ] && [ "$want_ntp" != "1" ] && [ "$want_dns" != "1" ]; then
+		rm -f "$NFT_BYPASS_FILE"
+	else
+		{
+			echo "# Auto-managed by vantage.easy (campus bypass leak guard)"
+			if [ "$want_v6" = "1" ] || [ "$want_dns" = "1" ]; then
+				echo "chain campus_bypass_fwd {"
+				echo "	type filter hook forward priority filter; policy accept;"
+				[ "$want_v6" = "1" ] && echo '	oifname "eth0" meta nfproto ipv6 counter drop'
+				[ "$want_dns" = "1" ] && echo '	oifname "eth0" tcp dport 853 counter drop'
+				echo "}"
+			fi
+			if [ "$want_ntp" = "1" ] || [ "$want_dns" = "1" ]; then
+				echo "chain campus_bypass_dstnat {"
+				echo "	type nat hook prerouting priority dstnat; policy accept;"
+				[ "$want_ntp" = "1" ] && echo '	iifname "br-lan" udp dport 123 counter redirect to :123'
+				[ "$want_dns" = "1" ] && echo '	iifname "br-lan" meta l4proto { tcp, udp } th dport 53 counter redirect to :53'
+				echo "}"
+			fi
+		} > "$NFT_BYPASS_FILE"
+	fi
+
+	if command -v fw4 >/dev/null 2>&1; then
+		if ! fw4 check >/dev/null 2>&1; then
+			if [ -f "${NFT_BYPASS_FILE}.bak" ]; then
+				cp -f "${NFT_BYPASS_FILE}.bak" "$NFT_BYPASS_FILE" 2>/dev/null || true
+			else
+				rm -f "$NFT_BYPASS_FILE" 2>/dev/null || true
+			fi
+			rm -f "${NFT_BYPASS_FILE}.bak" 2>/dev/null || true
+			return 1
+		fi
+	fi
+	rm -f "${NFT_BYPASS_FILE}.bak" 2>/dev/null || true
+
+	# Sync IPv6 LAN RA/DHCPv6 & local NTP server cleanly
+	if [ "$want_v6" = "1" ]; then
+		uci -q set dhcp.lan.ra='disabled' || true
+		uci -q set dhcp.lan.dhcpv6='disabled' || true
+		uci -q commit dhcp || true
+		[ -x /etc/init.d/odhcpd ] && /etc/init.d/odhcpd reload >/dev/null 2>&1 &
+	fi
+	if [ "$want_ntp" = "1" ]; then
+		uci -q set system.ntp.enable_server='1' || true
+		uci -q commit system || true
+		[ -x /etc/init.d/sysntpd ] && /etc/init.d/sysntpd restart >/dev/null 2>&1 &
+	fi
 	return 0
 }
 
@@ -515,12 +604,63 @@ read_pw2_panel() {
 	NEIGH_RAW="$(ip -4 neigh show dev br-lan 2>/dev/null || true)"
 	H5_RAW="$(ubus call hostapd.rai0 get_clients 2>/dev/null || echo '{}')"
 	H24_RAW="$(ubus call hostapd.ra0 get_clients 2>/dev/null || echo '{}')"
-	export NEIGH_RAW H5_RAW H24_RAW
+	TEMP_GLOBAL_RAW="$(grep -H . /tmp/ve_temp_global_* 2>/dev/null || true)"
+	NOW_EPOCH="$(date +%s 2>/dev/null || echo 0)"
+	BPORT="$(uci -q get bandix.general.port | tr -cd '0-9' 2>/dev/null || true)"
+	[ -z "$BPORT" ] && BPORT="8686"
+	BSTART=$((NOW_EPOCH - 86400)); [ "$BSTART" -lt 0 ] && BSTART=0
+	BANDIX_1D_RAW="$(curl -s --max-time 1 "http://127.0.0.1:${BPORT}/api/traffic/usage/ranking?start_ms=${BSTART}000&end_ms=${NOW_EPOCH}000&network_type=wan" 2>/dev/null || true)"
+	export NEIGH_RAW H5_RAW H24_RAW TEMP_GLOBAL_RAW NOW_EPOCH DEV_NAMES_FILE BANDIX_1D_RAW
 	ucode -e '
 		import { open } from "fs";
 		import { cursor } from "uci";
 
 		let c = cursor();
+
+		let custom_names = {};
+		let nf_path = getenv("DEV_NAMES_FILE") || "/etc/vantage_device_names.json";
+		let dnf = open(nf_path, "r");
+		if (dnf) {
+			try {
+				let parsed = json(dnf.read("all") || "{}");
+				if (type(parsed) == "object") custom_names = parsed;
+			} catch (e) {}
+			dnf.close();
+		}
+
+		let conns_by_ip = {};
+		let ctf = open("/proc/net/nf_conntrack", "r");
+		if (ctf) {
+			for (let cl = ctf.read("line"); length(cl); cl = ctf.read("line")) {
+				let cm = match(cl, /src=([0-9]+\.[0-9]+\.[0-9]+\.[0-9]+)/);
+				if (cm) conns_by_ip[cm[1]] = (conns_by_ip[cm[1]] || 0) + 1;
+			}
+			ctf.close();
+		}
+
+		let now_ep = int(getenv("NOW_EPOCH") || "0");
+		let temp_map = {};
+		let tg_raw = getenv("TEMP_GLOBAL_RAW") || "";
+		for (let tl in split(tg_raw, /\r?\n/)) {
+			let tm = match(tl, /^[^:]+:([0-9]+)\|([^|]+)\|/); 
+			if (tm) {
+				let unt = int(tm[1]);
+				if (unt > now_ep) temp_map[uc(tm[2])] = unt;
+			}
+		}
+
+		let b1d_by_mac = {};
+		try {
+			let br = json(getenv("BANDIX_1D_RAW") || "{}");
+			let bp = (type(br.data) == "object") ? br.data : br;
+			let bl = bp.r || bp.rankings || bp.devices || [];
+			if (type(bl) == "array") {
+				for (let bi in bl) {
+					let bm = uc(bi.mac || bi.m || "");
+					if (length(bm)) b1d_by_mac[bm] = { rx: int(bi.rx_b ?? bi.wan_rx_bytes ?? bi.rx_bytes ?? 0), tx: int(bi.tx_b ?? bi.wan_tx_bytes ?? bi.tx_bytes ?? 0) };
+				}
+			}
+		} catch (e) {}
 
 		let lease_by_ip = {};
 		let lease_by_mac = {};
@@ -736,7 +876,10 @@ read_pw2_panel() {
 				tcp_on = (hit.tcp_no_redir == "1:65535" || hit.tcp_no_redir == "disable" || rmode == "0") ? 0 : 1;
 				udp_on = (hit.udp_no_redir == "1:65535" || hit.udp_no_redir == "disable" || rmode == "0") ? 0 : 1;
 			}
+			let cname = custom_names[n.mac] || "";
+			if (cname) remarks = cname;
 			let mode = classify_mode(acl_en, rmode, node, tcp_on, udp_on);
+			let tg_until = temp_map[uc(n.ip)] || temp_map[n.mac] || 0;
 			push(devices, {
 				state: n.state,
 				online: 1,
@@ -744,6 +887,11 @@ read_pw2_panel() {
 				mac: n.mac,
 				hostname: n.hostname,
 				remarks,
+				custom_name: cname,
+				conns_cnt: conns_by_ip[n.ip] || 0,
+				today_rx: b1d_by_mac[n.mac] ? b1d_by_mac[n.mac].rx : 0,
+				today_tx: b1d_by_mac[n.mac] ? b1d_by_mac[n.mac].tx : 0,
+				temp_global_until: tg_until,
 				wifi_band: n.wifi ? n.wifi.band : "",
 				wifi_freq: n.wifi ? n.wifi.freq : 0,
 				wifi_mlo: n.wifi ? n.wifi.mlo : 0,
@@ -770,6 +918,9 @@ read_pw2_panel() {
 				mac: "",
 				hostname: a.remarks,
 				remarks: a.remarks,
+				custom_name: "",
+				conns_cnt: 0,
+				temp_global_until: 0,
 				wifi_band: "",
 				wifi_freq: 0,
 				wifi_mlo: 0,
@@ -784,7 +935,11 @@ read_pw2_panel() {
 		}
 
 		let rank = { active: 0, stale: 1, offline: 2 };
-		sort(devices, (a, b) => (rank[a.state] ?? 9) - (rank[b.state] ?? 9));
+		sort(devices, (a, b) => {
+			let rd = (rank[a.state] ?? 9) - (rank[b.state] ?? 9);
+			if (rd != 0) return rd;
+			return (b.conns_cnt || 0) - (a.conns_cnt || 0);
+		});
 
 		let target_groups = ["DirectFront", "ProxyFront", "DirectGame", "ProxyGame"];
 		let shunts = {};
@@ -925,9 +1080,359 @@ read_pw2_conns() {
 	' 2>/dev/null
 }
 
+
+
+bandix_usage_fn() {
+	rng="${1:-1d}"
+	case "$rng" in
+		1d|7d|30d) ;;
+		*) rng="1d" ;;
+	esac
+
+	bport="$(uci -q get bandix.general.port || echo 8686)"
+	bport="$(printf '%s' "$bport" | tr -cd '0-9')"
+	[ -z "$bport" ] && bport="8686"
+
+	now_s="$(date +%s 2>/dev/null || echo 0)"
+	end_ms="${now_s}000"
+	if [ "$rng" = "1d" ]; then
+		start_s=$((now_s - 86400))
+	elif [ "$rng" = "7d" ]; then
+		start_s=$((now_s - 604800))
+	else
+		start_s=$((now_s - 2592000))
+	fi
+	[ "$start_s" -lt 0 ] && start_s=0
+	start_ms="${start_s}000"
+
+	rank_raw="$(curl -s --max-time 3 "http://127.0.0.1:${bport}/api/traffic/usage/ranking?start_ms=${start_ms}&end_ms=${end_ms}&network_type=wan" 2>/dev/null || echo '')"
+	dev_raw="$(curl -s --max-time 3 "http://127.0.0.1:${bport}/api/traffic/devices" 2>/dev/null || echo '')"
+
+	if [ -z "$rank_raw" ] && [ -z "$dev_raw" ]; then
+		echo '{ "ok": false, "running": false, "range": "'"$rng"'", "total_bytes": 0, "total_rx": 0, "total_tx": 0, "devices": [], "message": "未检测到本机 Bandix 接口 (127.0.0.1:'"$bport"')" }'
+		return
+	fi
+
+	if command -v ucode >/dev/null 2>&1; then
+		RNG="$rng" RANK_RAW="$rank_raw" DEV_RAW="$dev_raw" NF_PATH="$DEV_NAMES_FILE" ucode -e '
+			import { open } from "fs";
+			let rng = getenv("RNG") || "1d";
+			let nf_path = getenv("NF_PATH") || "/etc/vantage_device_names.json";
+			let custom_names = {};
+			let dnf = open(nf_path, "r");
+			if (dnf) {
+				try {
+					let p = json(dnf.read("all") || "{}");
+					if (type(p) == "object") custom_names = p;
+				} catch (e) {}
+				dnf.close();
+			}
+
+			let live_by_mac = {};
+			try {
+				let dr = json(getenv("DEV_RAW") || "{}");
+				let dp = (type(dr.data) == "object" || type(dr.data) == "array") ? dr.data : dr;
+				let dlist = type(dp) == "array" ? dp : (dp.devices || dp.d || []);
+				if (type(dlist) == "array") {
+					for (let it in dlist) {
+						let m = uc(it.mac || it.m || "");
+						if (!length(m)) continue;
+						live_by_mac[m] = {
+							ip: it.ip || it.ip4 || it.ipv4 || "",
+							host: it.hostname || it.host || it.h || "",
+							rx: int(it.wan_rx_bytes ?? it.total_rx_bytes ?? it.wr_b ?? it.rx_b ?? 0),
+							tx: int(it.wan_tx_bytes ?? it.total_tx_bytes ?? it.wt_b ?? it.tx_b ?? 0),
+							rx_rate: int(it.wan_rx_rate ?? it.total_rx_rate ?? it.wr_r ?? it.rx_r ?? 0),
+							tx_rate: int(it.wan_tx_rate ?? it.total_tx_rate ?? it.wt_r ?? it.tx_r ?? 0)
+						};
+					}
+				}
+			} catch (e) {}
+
+			let devices = [];
+			let total_rx = 0;
+			let total_tx = 0;
+			let total_bytes = 0;
+
+			try {
+				let rr = json(getenv("RANK_RAW") || "{}");
+				let rp = (type(rr.data) == "object") ? rr.data : rr;
+				let rlist = rp.r || rp.rankings || rp.devices || [];
+				if (type(rlist) == "array" && length(rlist) > 0) {
+					total_bytes = int(rp.t_b ?? rp.total_bytes ?? 0);
+					total_rx = int(rp.t_rx_b ?? rp.total_rx_bytes ?? 0);
+					total_tx = int(rp.t_tx_b ?? rp.total_tx_bytes ?? 0);
+					for (let it in rlist) {
+						let m = uc(it.mac || it.m || "");
+						let rx = int(it.rx_b ?? it.wan_rx_bytes ?? it.rx_bytes ?? 0);
+						let tx = int(it.tx_b ?? it.wan_tx_bytes ?? it.tx_bytes ?? 0);
+						let tb = int(it.t_b ?? it.total_bytes ?? (rx + tx));
+						let live = live_by_mac[m] || {};
+						let nm = custom_names[m] || it.host || it.hostname || live.host || it.ip4 || it.ip || m || "--";
+						push(devices, {
+							mac: m,
+							name: nm,
+							ip: it.ip4 || it.ip || live.ip || "",
+							rx_bytes: rx,
+							tx_bytes: tx,
+							total_bytes: tb,
+							rx_rate: live.rx_rate || 0,
+							tx_rate: live.tx_rate || 0
+						});
+					}
+				}
+			} catch (e) {}
+
+			if (!length(devices)) {
+				for (let m, lv in live_by_mac) {
+					let tb = lv.rx + lv.tx;
+					total_rx += lv.rx;
+					total_tx += lv.tx;
+					total_bytes += tb;
+					push(devices, {
+						mac: m,
+						name: custom_names[m] || lv.host || lv.ip || m,
+						ip: lv.ip,
+						rx_bytes: lv.rx,
+						tx_bytes: lv.tx,
+						total_bytes: tb,
+						rx_rate: lv.rx_rate,
+						tx_rate: lv.tx_rate
+					});
+				}
+			}
+
+			if (total_bytes <= 0) {
+				for (let d in devices) { total_rx += d.rx_bytes; total_tx += d.tx_bytes; total_bytes += d.total_bytes; }
+			}
+			sort(devices, (a, b) => (b.total_bytes || 0) - (a.total_bytes || 0));
+			for (let d in devices) {
+				d.pct = total_bytes > 0 ? int((d.total_bytes * 1000) / total_bytes) / 10 : 0;
+			}
+
+			print(sprintf("%J", {
+				ok: true,
+				running: true,
+				range: rng,
+				total_bytes,
+				total_rx,
+				total_tx,
+				devices
+			}));
+		' 2>/dev/null
+	else
+		echo '{ "ok": false, "running": false, "range": "'"$rng"'", "total_bytes": 0, "total_rx": 0, "total_tx": 0, "devices": [] }'
+	fi
+}
+
+campus_p0f_probe_fn() {
+	dur="$(printf '%s' "${1:-10}" | tr -cd '0-9')"
+	[ -z "$dur" ] && dur=10
+	[ "$dur" -lt 5 ] && dur=5
+	[ "$dur" -gt 15 ] && dur=15
+
+	read_wan_runtime
+	wan_dev="$(uci -q get network.wan.device || echo eth0)"
+	[ -z "$wan_dev" ] && wan_dev="eth0"
+
+	read_nft_l3_state
+	read_campus_bypass_state
+	ttl0="$(printf '%s' "$ttl_out_pkts" | tr -cd '0-9')"; [ -z "$ttl0" ] && ttl0=0
+	ts0="$(printf '%s' "$tcpts_pkts" | tr -cd '0-9')"; [ -z "$ts0" ] && ts0=0
+	id0="$(printf '%s' "$ipid_pkts" | tr -cd '0-9')"; [ -z "$id0" ] && id0=0
+	v60="$(printf '%s' "$bypass_ipv6_pkts" | tr -cd '0-9')"; [ -z "$v60" ] && v60=0
+	ntp0="$(printf '%s' "$bypass_ntp_pkts" | tr -cd '0-9')"; [ -z "$ntp0" ] && ntp0=0
+	dns0="$(printf '%s' "$bypass_dns_pkts" | tr -cd '0-9')"; [ -z "$dns0" ] && dns0=0
+
+	p0f_log="/tmp/ve_p0f_probe_$$.log"
+	td_log="/tmp/ve_td_probe_$$.log"
+	rm -f "$p0f_log" "$td_log"
+
+	has_p0f=0
+	has_td=0
+	p0f_pid=""
+	td_pid=""
+
+	if command -v p0f >/dev/null 2>&1; then
+		has_p0f=1
+		p0f -i "$wan_dev" -o "$p0f_log" >/dev/null 2>&1 &
+		p0f_pid=$!
+	fi
+
+	if command -v tcpdump >/dev/null 2>&1; then
+		has_td=1
+		if [ -n "$wan_ip" ] && [ "$wan_ip" != "--" ]; then
+			tcpdump -i "$wan_dev" -n -v -l -c 160 "src host $wan_ip and ip" > "$td_log" 2>/dev/null &
+		else
+			tcpdump -i "$wan_dev" -n -v -l -c 160 "ip" > "$td_log" 2>/dev/null &
+		fi
+		td_pid=$!
+	fi
+
+	sleep "$dur"
+
+	[ -n "$p0f_pid" ] && kill -TERM "$p0f_pid" 2>/dev/null || true
+	[ -n "$td_pid" ] && kill -TERM "$td_pid" 2>/dev/null || true
+	sleep 1
+	[ -n "$p0f_pid" ] && kill -KILL "$p0f_pid" 2>/dev/null || true
+	[ -n "$td_pid" ] && kill -KILL "$td_pid" 2>/dev/null || true
+	wait 2>/dev/null || true
+
+	read_nft_l3_state
+	read_campus_bypass_state
+	ttl1="$(printf '%s' "$ttl_out_pkts" | tr -cd '0-9')"; [ -z "$ttl1" ] && ttl1=0
+	ts1="$(printf '%s' "$tcpts_pkts" | tr -cd '0-9')"; [ -z "$ts1" ] && ts1=0
+	id1="$(printf '%s' "$ipid_pkts" | tr -cd '0-9')"; [ -z "$id1" ] && id1=0
+	v61="$(printf '%s' "$bypass_ipv6_pkts" | tr -cd '0-9')"; [ -z "$v61" ] && v61=0
+	ntp1="$(printf '%s' "$bypass_ntp_pkts" | tr -cd '0-9')"; [ -z "$ntp1" ] && ntp1=0
+	dns1="$(printf '%s' "$bypass_dns_pkts" | tr -cd '0-9')"; [ -z "$dns1" ] && dns1=0
+
+	d_ttl=$((ttl1 - ttl0)); [ "$d_ttl" -lt 0 ] && d_ttl=0
+	d_ts=$((ts1 - ts0)); [ "$d_ts" -lt 0 ] && d_ts=0
+	d_id=$((id1 - id0)); [ "$d_id" -lt 0 ] && d_id=0
+	d_v6=$((v61 - v60)); [ "$d_v6" -lt 0 ] && d_v6=0
+	d_ntp=$((ntp1 - ntp0)); [ "$d_ntp" -lt 0 ] && d_ntp=0
+	d_dns=$((dns1 - dns0)); [ "$d_dns" -lt 0 ] && d_dns=0
+
+	if command -v ucode >/dev/null 2>&1; then
+		DUR="$dur" WAN_DEV="$wan_dev" WAN_IP="$wan_ip" HAS_P0F="$has_p0f" HAS_TD="$has_td" \
+		P0F_LOG="$p0f_log" TD_LOG="$td_log" \
+		D_TTL="$d_ttl" D_TS="$d_ts" D_ID="$d_id" D_V6="$d_v6" D_NTP="$d_ntp" D_DNS="$d_dns" \
+		ucode -e '
+			import { open } from "fs";
+			let dur = int(getenv("DUR") || "10");
+			let wan_dev = getenv("WAN_DEV") || "eth0";
+			let wan_ip = getenv("WAN_IP") || "--";
+			let has_p0f = getenv("HAS_P0F") == "1";
+			let has_td = getenv("HAS_TD") == "1";
+			let d_ttl = int(getenv("D_TTL") || "0");
+			let d_ts = int(getenv("D_TS") || "0");
+			let d_id = int(getenv("D_ID") || "0");
+			let d_v6 = int(getenv("D_V6") || "0");
+			let d_ntp = int(getenv("D_NTP") || "0");
+			let d_dns = int(getenv("D_DNS") || "0");
+
+			let os_counts = {};
+			let dist_counts = {};
+			let p0f_sigs = 0;
+			let pf = open(getenv("P0F_LOG"), "r");
+			if (pf) {
+				for (let ln = pf.read("line"); length(ln); ln = pf.read("line")) {
+					if (index(ln, "mod=syn") < 0 && index(ln, "subj=cli") < 0) continue;
+					if (wan_ip != "--" && index(ln, "cli=" + wan_ip + "/") < 0) continue;
+					p0f_sigs++;
+					let om = match(ln, /os=([^|]+)/);
+					if (om) {
+						let ov = trim(om[1]);
+						if (length(ov)) os_counts[ov] = (os_counts[ov] || 0) + 1;
+					}
+					let dm = match(ln, /dist=([0-9]+)/);
+					if (dm) dist_counts[dm[1]] = (dist_counts[dm[1]] || 0) + 1;
+				}
+				pf.close();
+			}
+
+			let ttl_counts = {};
+			let td_pkts = 0;
+			let bad_ttl = 0;
+			let df_pkts = 0;
+			let df_nonzero_id = 0;
+			let syn_pkts = 0;
+			let syn_with_ts = 0;
+			let tf = open(getenv("TD_LOG"), "r");
+			if (tf) {
+				let cur_df = false;
+				for (let ln = tf.read("line"); length(ln); ln = tf.read("line")) {
+					let tm = match(ln, /ttl ([0-9]+)/);
+					if (tm) {
+						td_pkts++;
+						let tv = tm[1];
+						ttl_counts[tv] = (ttl_counts[tv] || 0) + 1;
+						if (tv != "64") bad_ttl++;
+						cur_df = (index(ln, "flags [DF]") >= 0);
+						if (cur_df) {
+							df_pkts++;
+							let im = match(ln, /id ([0-9]+)/);
+							if (im && im[1] != "0") df_nonzero_id++;
+						}
+					}
+					if (index(ln, "Flags [S") >= 0) {
+						syn_pkts++;
+						if (index(ln, "TS val") >= 0) syn_with_ts++;
+					}
+				}
+				tf.close();
+			}
+
+			let os_list = [];
+			let known_os = [];
+			for (let k, v in os_counts) {
+				push(os_list, k + "(" + v + ")");
+				if (k != "???") push(known_os, k);
+			}
+			let ttl_list = [];
+			for (let k, v in ttl_counts) push(ttl_list, "TTL=" + k + "(" + v + ")");
+
+			let verdict = "ok";
+			let issues = [];
+			if (bad_ttl > 0) {
+				verdict = "err";
+				push(issues, "发现 " + bad_ttl + " 个非 64 出站 TTL 包");
+			}
+			if (syn_with_ts > 0) {
+				if (verdict != "err") verdict = "warn";
+				push(issues, "发现 " + syn_with_ts + " 个出站 SYN 包仍携带 TCP 时间戳");
+			}
+			if (df_nonzero_id > 0) {
+				if (verdict != "err") verdict = "warn";
+				push(issues, "发现 " + df_nonzero_id + " 个 DF 包 IPID 未归零");
+			}
+			if (length(known_os) >= 2) {
+				verdict = "err";
+				push(issues, "p0f 在出口识别出多套系统指纹：" + join(", ", known_os));
+			}
+
+			let engine = (has_p0f && has_td) ? "p0f + tcpdump + nft" : (has_p0f ? "p0f + nft" : (has_td ? "tcpdump + nft" : "nft 计数"));
+			let summary = (verdict == "ok")
+				? ("通过：" + dur + " 秒出口抽检未发现多终端特征暴露")
+				: ("注意：" + join("；", issues));
+
+			let lines = [];
+			push(lines, "【采样概况】监听 " + wan_dev + " (" + wan_ip + ") · 耗时 " + dur + "s · 引擎: " + engine);
+			push(lines, "【这 " + dur + " 秒做了什么】TTL 改写 +" + d_ttl + " 包 · 清时间戳 +" + d_ts + " 包 · IPID 归零 +" + d_id + " 包 · 旁路拦截(IPv6/NTP/DNS) +" + d_v6 + "/+" + d_ntp + "/+" + d_dns + " 包");
+			if (has_td) {
+				let ttl_str = length(ttl_list) ? join(", ", ttl_list) : "无出站 IPv4 采样包（期间暂无新流量）";
+				push(lines, "【包头实测】采样 " + td_pkts + " 包 · " + ttl_str);
+				push(lines, "【特征残留】SYN 带时间戳 " + syn_with_ts + "/" + syn_pkts + " · DF 包非零 IPID " + df_nonzero_id + "/" + df_pkts);
+			}
+			if (has_p0f) {
+				push(lines, "【p0f 出口指纹】捕获 " + p0f_sigs + " 条 SYN · " + (length(os_list) ? join(", ", os_list) : "暂无新 TCP 握手"));
+			} else {
+				push(lines, "【p0f 提示】路由器未安装 p0f（已自动用 tcpdump/nft 完成实测；如需 OS 指纹识别可执行 opkg install p0f）");
+			}
+			push(lines, "【结论】" + summary);
+
+			print(sprintf("%J", {
+				ok: true,
+				verdict,
+				engine,
+				has_p0f,
+				has_td,
+				duration: dur,
+				summary,
+				report: join("\n", lines)
+			}));
+		' 2>/dev/null
+	else
+		echo '{ "ok": false, "verdict": "warn", "summary": "缺少 ucode 运行环境", "report": "缺少 ucode 运行环境" }'
+	fi
+	rm -f "$p0f_log" "$td_log" 2>/dev/null || true
+}
+
 read_overview() {
 	read_wan_runtime
 	read_nft_l3_state
+	read_campus_bypass_state
 	read_watchdog_state
 
 	neigh_out="$(ip -4 neigh show dev br-lan 2>/dev/null)"
@@ -1066,6 +1571,12 @@ read_overview() {
 		json_add_string "ttl_out_pkts" "$ttl_out_pkts"
 		json_add_string "tcpts_pkts" "$tcpts_pkts"
 		json_add_string "ipid_pkts" "$ipid_pkts"
+		json_add_int "bypass_ipv6" "$bypass_ipv6"
+		json_add_int "bypass_ntp" "$bypass_ntp"
+		json_add_int "bypass_dns" "$bypass_dns"
+		json_add_string "bypass_ipv6_pkts" "$bypass_ipv6_pkts"
+		json_add_string "bypass_ntp_pkts" "$bypass_ntp_pkts"
+		json_add_string "bypass_dns_pkts" "$bypass_dns_pkts"
 		json_add_string "wd_mode" "$wd_mode"
 		json_add_int "wd_enabled" "$wd_enabled"
 		json_add_int "wd_running" "$wd_running"
@@ -1177,8 +1688,10 @@ case "$1" in
 	"pw2_conns": {},
 	"set_pw2_acl": {
 		"rule_id": "", "remarks": "", "source": "",
-		"mode": "default", "node": "default", "tcp_on": "1", "udp_on": "1"
+		"mode": "default", "node": "default", "tcp_on": "1", "udp_on": "1", "temp_min": "0"
 	},
+	"set_device_remark": { "mac": "", "remark": "" },
+	"set_campus_bypass": { "bypass_ipv6": "0", "bypass_ntp": "0", "bypass_dns": "0" },
 	"set_pw2_policy": { "policy": "blacklist" },
 	"pw2_check_net": {},
 	"pw2_guard_status": {},
@@ -1187,6 +1700,8 @@ case "$1" in
 	"set_pw2_shunt": { "group": "DirectFront", "action": "add", "domain": "" },
 	"set_pw2_log": { "enabled": "1" },
 	"campus_health": {},
+	"campus_p0f_probe": { "duration": "10" },
+	"bandix_usage": { "range": "1d" },
 	"wan_reconnect": {},
 	"set_campus": {
 		"campus_mode": "kernel",
@@ -1422,6 +1937,7 @@ EOF
 				json_get_var node node
 				json_get_var tcp_on tcp_on
 				json_get_var udp_on udp_on
+				json_get_var temp_min temp_min
 
 				if [ ! -f /etc/config/passwall2 ]; then
 					echo '{ "ok": false, "message": "未找到 /etc/config/passwall2" }'
@@ -1548,10 +2064,91 @@ EOF
 				' 2>/dev/null)"
 
 				if printf '%s' "$res_json" | grep -q '"ok":true'; then
+					tg_key="$(printf '%s' "$safe_src" | tr -cd 'a-zA-Z0-9._-')"
+					tg_file="/tmp/ve_temp_global_${tg_key}"
+					tm_num="$(printf '%s' "${temp_min:-0}" | tr -cd '0-9')"
+					[ -z "$tm_num" ] && tm_num=0
+					if [ "$mode" = "global" ] && [ "$tm_num" -gt 0 ] 2>/dev/null && [ -n "$tg_key" ]; then
+						[ "$tm_num" -gt 180 ] && tm_num=180
+						now_s="$(date +%s 2>/dev/null || echo 0)"
+						until_s=$((now_s + tm_num * 60))
+						tg_tok="${now_s}_$$"
+						printf '%s|%s|%s\n' "$until_s" "$safe_src" "$tg_tok" > "$tg_file"
+						rule_out="$(printf '%s' "$res_json" | sed -n 's/.*"rule_id":"\([^"]*\)".*/\1/p')"
+						(
+							sleep $((tm_num * 60))
+							cur_l="$(cat "$tg_file" 2>/dev/null || echo '')"
+							case "$cur_l" in
+								*"|${tg_tok}")
+									rm -f "$tg_file"
+									if [ -n "$rule_out" ]; then
+										cp_pol="$(uci -q get passwall2.@global[0].client_proxy || echo 1)"
+										if [ "$cp_pol" = "0" ]; then
+											uci -q set "passwall2.${rule_out}.mode=2" || true
+											uci -q set "passwall2.${rule_out}.node=default" || true
+										else
+											uci -q set "passwall2.${rule_out}.enabled=0" || true
+										fi
+										uci -q commit passwall2 || true
+										schedule_pw2_restart
+									fi
+									;;
+							esac
+						) >/dev/null 2>&1 </dev/null &
+					else
+						[ -n "$tg_key" ] && rm -f "$tg_file" 2>/dev/null || true
+					fi
 					schedule_pw2_restart
 					printf '%s\n' "$res_json"
 				else
 					printf '%s\n' "${res_json:-{ "ok": false, "message": "保存失败" }}"
+				fi
+				;;
+			set_device_remark)
+				json_get_var mac mac
+				json_get_var remark remark
+				clean_mac="$(sanitize_mac "$mac" | tr 'a-f' 'A-F')"
+				if [ -z "$clean_mac" ]; then
+					echo '{ "ok": false, "message": "缺少设备 MAC" }'
+					exit 0
+				fi
+				clean_rem="$(printf '%s' "$remark" | tr -d '\r\n\t' | head -c 48)"
+				if command -v ucode >/dev/null 2>&1; then
+					MAC_IN="$clean_mac" REM_IN="$clean_rem" NF_PATH="$DEV_NAMES_FILE" ucode -e '
+						import { open } from "fs";
+						let p = getenv("NF_PATH") || "/etc/vantage_device_names.json";
+						let mac = getenv("MAC_IN") || "";
+						let rem = trim(getenv("REM_IN") || "");
+						let map = {};
+						let rf = open(p, "r");
+						if (rf) {
+							try { let d = json(rf.read("all") || "{}"); if (type(d) == "object") map = d; } catch (e) {}
+							rf.close();
+						}
+						if (length(rem) > 0) map[mac] = rem;
+						else delete map[mac];
+						let wf = open(p, "w");
+						if (wf) {
+							wf.write(sprintf("%J\n", map));
+							wf.close();
+							print(sprintf("%J", { ok: true, mac, remark: rem, message: length(rem) ? ("已备注为：" + rem) : "已清除设备备注" }));
+						} else {
+							print(sprintf("%J", { ok: false, message: "无法写入设备备注文件" }));
+						}
+					' 2>/dev/null
+				else
+					echo '{ "ok": false, "message": "缺少 ucode 运行环境" }'
+				fi
+				;;
+			set_campus_bypass)
+				json_get_var bypass_ipv6 bypass_ipv6
+				json_get_var bypass_ntp bypass_ntp
+				json_get_var bypass_dns bypass_dns
+				if write_campus_bypass_rules "${bypass_ipv6:-0}" "${bypass_ntp:-0}" "${bypass_dns:-0}"; then
+					/etc/init.d/firewall reload >/dev/null 2>&1 &
+					echo '{ "ok": true, "message": "校园网旁路防泄漏规则（IPv6 / NTP / DNS）已生效" }'
+				else
+					echo '{ "ok": false, "message": "nftables 语法校验失败，已自动回滚旁路规则" }'
 				fi
 				;;
 			set_pw2_shunt)
@@ -1647,6 +2244,14 @@ EOF
 					/etc/init.d/passwall2 restart >/dev/null 2>&1 &
 					echo '{ "ok": true, "message": "已关闭 PassWall2 Xray 访问日志（省内存）" }'
 				fi
+				;;
+			bandix_usage)
+				json_get_var range range
+				bandix_usage_fn "${range:-1d}"
+				;;
+			campus_p0f_probe)
+				json_get_var duration duration
+				campus_p0f_probe_fn "${duration:-10}"
 				;;
 			campus_health)
 				read_wan_runtime

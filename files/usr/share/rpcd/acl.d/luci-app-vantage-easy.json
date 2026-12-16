@@ -12,7 +12,9 @@
           "diag",
           "export_uci",
           "pw2_check_net",
-          "pw2_guard_status"
+          "pw2_guard_status",
+          "campus_p0f_probe",
+          "bandix_usage"
         ]
       }
     },
@@ -37,7 +39,9 @@
           "set_upnp",
           "set_portforward",
           "set_pw2_merlin",
-          "pw2_capture_60s"
+          "pw2_capture_60s",
+          "set_campus_bypass",
+          "set_device_remark"
         ]
       }
     }
