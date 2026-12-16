@@ -1,5 +1,5 @@
 #!/bin/sh
-# rpcd backend for luci-app-vantage-easy v6.0 (OpenWrt 25.12)
+# rpcd backend for luci-app-vantage-easy v6.1 (OpenWrt 25.12)
 . /usr/share/libubox/jshn.sh
 
 NFT_L3_FILE="/etc/nftables.d/90-campus-ttl.nft"
@@ -1556,7 +1556,7 @@ read_overview() {
 	json_init
 
 	json_add_object "summary"
-		json_add_string "ve_version" "v6.0"
+		json_add_string "ve_version" "v6.1"
 		json_add_string "router_model" "$router_model"
 		json_add_string "router_hostname" "$router_hostname"
 		json_add_string "lan_ip" "$lan_ip"
