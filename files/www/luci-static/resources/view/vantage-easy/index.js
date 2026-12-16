@@ -3,7 +3,7 @@
 'require rpc';
 'require ui';
 
-const VE_VERSION = 'v6.1';
+const VE_VERSION = 'v6.3';
 
 const callOverview = rpc.declare({ object: 'vantage.easy', method: 'overview', expect: {} });
 const callPw2Panel = rpc.declare({ object: 'vantage.easy', method: 'pw2_panel', expect: {} });
@@ -265,6 +265,12 @@ return view.extend({
 	connSearch: '',
 	connAutoRefresh: false,
 	connTimer: null,
+	ovAutoRefresh: true,
+	_ovTimer: null,
+	_ovInFlight: false,
+	_lastData: null,
+	_liveRefs: null,
+	_visBound: false,
 	shuntGroup: 'DirectFront',
 	openDevKey: null,
 
@@ -284,6 +290,101 @@ return view.extend({
 		if (this._bandixTimer) { clearInterval(this._bandixTimer); this._bandixTimer = null; }
 	},
 
+	stopAllTimers: function () {
+		this.stopConnTimer();
+		if (this._ovTimer) { clearInterval(this._ovTimer); this._ovTimer = null; }
+	},
+
+	applyOverviewPatch: function (d) {
+		if (!d || typeof d !== 'object') return;
+		this._lastData = d;
+		const r = this._liveRefs || {};
+		const s = d.summary || {};
+		const c = d.campus || {};
+		const dn = d.dns || {};
+		const dl = d.daily || {};
+
+		if (r.wanIp) r.wanIp.textContent = s.wan_ip || '--';
+		if (r.wanUptime) r.wanUptime.textContent = fmtUptime(s.wan_uptime);
+		if (r.devStrip) r.devStrip.textContent = '活跃 ' + (s.active_clients || 0) + ' / 在线 ' + (s.online_clients || 0) + ' (租约 ' + (s.dhcp_clients || 0) + ')';
+		if (r.tempFan) r.tempFan.textContent = (dl.temp_c || '--') + '°C / ' + (dl.fan_rpm || '0') + ' RPM';
+		if (r.memStrip) r.memStrip.textContent = (s.mem_total_mb > 0) ? (s.mem_avail_mb + '/' + s.mem_total_mb + ' MB') : '--';
+		if (r.verBadge) r.verBadge.textContent = (s.ve_version && s.ve_version !== VE_VERSION) ? (VE_VERSION + '/' + s.ve_version) : VE_VERSION;
+		if (r.modeBadge) r.modeBadge.textContent = c.campus_mode === 'ua3f' ? '内核 + UA3F' : '原生内核';
+		if (r.dnsBadge) {
+			r.dnsBadge.className = 've-badge ' + (dn.pw_enabled === '1' ? 'ok' : (dn.dp_running === 1 ? 'ok' : ''));
+			r.dnsBadge.textContent = dn.pw_enabled === '1' ? 'PassWall2' : (dn.dp_running === 1 ? 'Dnsproxy DoH' : '直连 DNS');
+		}
+
+		// Tab 1 in-place live updates
+		const hnatOn = c.hnat_hook === 'enabled' || c.mtkhnat_enable === '1';
+		if (r.cStatusBadge) {
+			r.cStatusBadge.className = 've-badge ' + (hnatOn ? 'err' : 'ok');
+			r.cStatusBadge.textContent = hnatOn ? '异常' : '正常';
+		}
+		if (r.cTtlTotal) r.cTtlTotal.textContent = String((Number(c.ttl_in_pkts) || 0) + (Number(c.ttl_out_pkts) || 0)) + ' 包';
+		if (r.cHnatVal) r.cHnatVal.textContent = hnatOn ? '已开启' : '已关闭';
+		if (r.cWanUpVal) r.cWanUpVal.textContent = fmtUptime(s.wan_uptime);
+		if (r.cSubTtl) r.cSubTtl.textContent = '入 ' + (c.ttl_in_pkts || '0') + ' / 出 ' + (c.ttl_out_pkts || '0');
+		if (r.cSubTs) r.cSubTs.textContent = (c.tcpts_pkts || '0') + ' 包';
+		if (r.cSubIpid) r.cSubIpid.textContent = (c.ipid_pkts || '0') + ' 包';
+		if (r.cSubV6) r.cSubV6.textContent = (c.bypass_ipv6_pkts || '0') + ' 包';
+		if (r.cSubNtp) r.cSubNtp.textContent = (c.bypass_ntp_pkts || '0') + ' 包';
+		if (r.cSubDns) r.cSubDns.textContent = (c.bypass_dns_pkts || '0') + ' 包';
+		if (r.cWdBadge) {
+			const wdOn = c.wd_enabled === 1;
+			r.cWdBadge.className = 've-badge ' + (c.wd_mode === 'missing' ? '' : (wdOn ? 'ok' : 'warn'));
+			r.cWdBadge.textContent = c.wd_mode === 'missing' ? '未安装' : (wdOn ? '运行中' : '已暂停');
+		}
+		if (r.cWanIpSub) r.cWanIpSub.textContent = s.wan_ip || '--';
+
+		// Tab 2 in-place live updates
+		if (r.pDevCntBadge) r.pDevCntBadge.textContent = (s.active_clients || 0) + ' / ' + (s.online_clients || 0) + ' 台';
+		if (Array.isArray(r.pTempBadges)) {
+			const nowSec = Math.floor(Date.now() / 1000);
+			r.pTempBadges.forEach(item => {
+				const rem = Math.ceil((item.until - nowSec) / 60);
+				if (rem <= 0) item.el.style.display = 'none';
+				else item.el.textContent = '临时全局 剩 ' + rem + 'm';
+			});
+		}
+
+		// Tab 3 in-place live updates
+		if (r.nDpBadge) {
+			r.nDpBadge.className = 've-badge ' + (dn.dp_running === 1 ? 'ok' : '');
+			r.nDpBadge.textContent = dn.dp_running === 1 ? 'dnsproxy 运行中' : '已停用';
+		}
+
+		// Tab 4 in-place live updates
+		if (r.hFanBadge) r.hFanBadge.textContent = (dl.temp_c || '--') + '°C · ' + (dl.fan_rpm || '0') + ' RPM · PWM ' + (dl.fan_pwm || '0');
+	},
+
+	pollOverviewOnce: function () {
+		if (!this.ovAutoRefresh || this._ovInFlight) return;
+		if (typeof document !== 'undefined' && document.hidden) return;
+		this._ovInFlight = true;
+		return callOverview().then(d => {
+			if (d) this.applyOverviewPatch(d);
+		}).catch(() => {}).finally(() => {
+			this._ovInFlight = false;
+		});
+	},
+
+	ensureOverviewPoller: function () {
+		if (!this._ovTimer) {
+			this._ovTimer = setInterval(() => this.pollOverviewOnce(), 5000);
+		}
+		if (!this._visBound && typeof document !== 'undefined' && document.addEventListener) {
+			this._visBound = true;
+			document.addEventListener('visibilitychange', () => {
+				if (!document.hidden && this.ovAutoRefresh) this.pollOverviewOnce();
+			});
+			if (typeof window !== 'undefined' && window.addEventListener) {
+				window.addEventListener('pagehide', () => this.stopAllTimers());
+			}
+		}
+	},
+
 	// -----------------------------------------------------------------------
 	// Tab 1: 校园网防检测 (双模式隔离 + 急救 & 看门狗 + 折叠底层伪装)
 	// -----------------------------------------------------------------------
@@ -300,15 +401,18 @@ return view.extend({
 		let ntpOn = c.bypass_ntp === 1;
 		let dnsOn = c.bypass_dns === 1;
 
-		const mkTrioChip = (title, subTxt, initOn, onChange) => {
+		const lr = this._liveRefs || (this._liveRefs = {});
+		const mkTrioChip = (title, subTxt, initOn, onChange, refKey) => {
 			const sw = makeToggleSwitch(initOn, (chk) => {
 				onChange(chk);
 				chip.className = 've-g-tchip' + (chk ? ' on' : '');
 			});
+			const subEl = E('div', { class: 've-sub' }, subTxt);
+			if (refKey) lr[refKey] = subEl;
 			const chip = E('div', { class: 've-g-tchip' + (initOn ? ' on' : '') }, [
 				E('div', {}, [
 					E('div', { style: 'font-size:13px;font-weight:600;' }, title),
-					E('div', { class: 've-sub' }, subTxt)
+					subEl
 				]),
 				sw.lbl
 			]);
@@ -316,12 +420,12 @@ return view.extend({
 		};
 
 		const ttlTotal = (Number(c.ttl_in_pkts) || 0) + (Number(c.ttl_out_pkts) || 0);
-		const chipTtl = mkTrioChip('TTL 双向 64', '入 ' + (c.ttl_in_pkts || '0') + ' / 出 ' + (c.ttl_out_pkts || '0'), ttlOn, v => { ttlOn = v; });
-		const chipTs = mkTrioChip('清 TCP 时间戳', (c.tcpts_pkts || '0') + ' 包', tsOn, v => { tsOn = v; });
-		const chipIpid = mkTrioChip('归零 IPID', (c.ipid_pkts || '0') + ' 包', ipidOn, v => { ipidOn = v; });
-		const chipV6 = mkTrioChip('屏蔽 IPv6 外泄', (c.bypass_ipv6_pkts || '0') + ' 包', v6On, v => { v6On = v; });
-		const chipNtp = mkTrioChip('劫持局域网 NTP', (c.bypass_ntp_pkts || '0') + ' 包', ntpOn, v => { ntpOn = v; });
-		const chipDns = mkTrioChip('收敛 DNS / 禁 853', (c.bypass_dns_pkts || '0') + ' 包', dnsOn, v => { dnsOn = v; });
+		const chipTtl = mkTrioChip('TTL 双向 64', '入 ' + (c.ttl_in_pkts || '0') + ' / 出 ' + (c.ttl_out_pkts || '0'), ttlOn, v => { ttlOn = v; }, 'cSubTtl');
+		const chipTs = mkTrioChip('清 TCP 时间戳', (c.tcpts_pkts || '0') + ' 包', tsOn, v => { tsOn = v; }, 'cSubTs');
+		const chipIpid = mkTrioChip('归零 IPID', (c.ipid_pkts || '0') + ' 包', ipidOn, v => { ipidOn = v; }, 'cSubIpid');
+		const chipV6 = mkTrioChip('屏蔽 IPv6 外泄', (c.bypass_ipv6_pkts || '0') + ' 包', v6On, v => { v6On = v; }, 'cSubV6');
+		const chipNtp = mkTrioChip('劫持局域网 NTP', (c.bypass_ntp_pkts || '0') + ' 包', ntpOn, v => { ntpOn = v; }, 'cSubNtp');
+		const chipDns = mkTrioChip('收敛 DNS / 禁 853', (c.bypass_dns_pkts || '0') + ' 包', dnsOn, v => { dnsOn = v; }, 'cSubDns');
 
 		const uaMode = E('select', { class: 've-sel' }, [
 			E('option', { value: 'TPROXY', selected: c.ua3f_mode === 'TPROXY' ? 'selected' : null }, 'TPROXY'),
@@ -574,13 +678,26 @@ return view.extend({
 			}, '去关闭')
 		]) : '';
 
+		const cStatusBadge = E('span', { class: 've-badge ' + (hnatOn ? 'err' : 'ok') }, hnatOn ? '异常' : '正常');
+		const cTtlTotal = E('div', { class: 've-kpi-val' }, String(ttlTotal) + ' 包');
+		const cHnatVal = E('div', { class: 've-kpi-val' }, hnatOn ? '已开启' : '已关闭');
+		const cWanUpVal = E('div', { class: 've-kpi-val' }, fmtUptime(s.wan_uptime));
+		const cWdBadge = E('span', { class: 've-badge ' + wdBadgeCls }, wdBadgeTxt);
+		const cWanIpSub = E('span', { class: 've-sub ve-mono' }, s.wan_ip || '--');
+		lr.cStatusBadge = cStatusBadge;
+		lr.cTtlTotal = cTtlTotal;
+		lr.cHnatVal = cHnatVal;
+		lr.cWanUpVal = cWanUpVal;
+		lr.cWdBadge = cWdBadge;
+		lr.cWanIpSub = cWanIpSub;
+
 		return E('div', { class: 've-wrap' }, [
 			// 1. Campus Status
 			E('div', { class: 've-card' }, [
 				E('div', { class: 've-head' }, [
 					E('div', { style: 'display:flex;align-items:center;gap:8px;' }, [
 						E('div', { class: 've-title' }, '校园网状态'),
-						E('span', { class: 've-badge ' + (hnatOn ? 'err' : 'ok') }, hnatOn ? '异常' : '正常')
+						cStatusBadge
 					]),
 					E('div', { class: 've-actions', style: 'margin-top:0;' }, [healthBtn, reconnBtn])
 				]),
@@ -588,11 +705,11 @@ return view.extend({
 				E('div', { class: 've-g-kpi4' }, [
 					E('div', { class: 've-kpi' }, [
 						E('div', { class: 've-kpi-lbl' }, '防共享命中'),
-						E('div', { class: 've-kpi-val' }, String(ttlTotal) + ' 包')
+						cTtlTotal
 					]),
 					E('div', { class: 've-kpi' }, [
 						E('div', { class: 've-kpi-lbl' }, 'HNAT'),
-						E('div', { class: 've-kpi-val' }, hnatOn ? '已开启' : '已关闭')
+						cHnatVal
 					]),
 					E('div', { class: 've-kpi' }, [
 						E('div', { class: 've-kpi-lbl' }, '校园网 204'),
@@ -600,7 +717,7 @@ return view.extend({
 					]),
 					E('div', { class: 've-kpi' }, [
 						E('div', { class: 've-kpi-lbl' }, 'WAN 在线'),
-						E('div', { class: 've-kpi-val' }, fmtUptime(s.wan_uptime))
+						cWanUpVal
 					])
 				])
 			]),
@@ -626,7 +743,7 @@ return view.extend({
 					E('div', { class: 've-head' }, [
 						E('div', { style: 'display:flex;align-items:center;gap:8px;' }, [
 							E('div', { class: 've-title' }, '断网看门狗'),
-							E('span', { class: 've-badge ' + wdBadgeCls }, wdBadgeTxt)
+							cWdBadge
 						]),
 						wdToggleBtn
 					]),
@@ -643,7 +760,7 @@ return view.extend({
 							probeBadge
 						]),
 						E('div', { style: 'display:flex;align-items:center;gap:8px;' }, [
-							E('span', { class: 've-sub ve-mono' }, s.wan_ip || '--'),
+							cWanIpSub,
 							probeBtn
 						])
 					]),
@@ -1340,6 +1457,11 @@ return view.extend({
 			if (dev.ip) metaParts.push(dev.ip);
 			if (dev.mac) metaParts.push(dev.mac);
 			const tgRemMin = dev.temp_global_until ? Math.max(1, Math.ceil((dev.temp_global_until - Math.floor(Date.now() / 1000)) / 60)) : 0;
+			const tgBadgeEl = tgRemMin > 0 ? E('span', { class: 've-badge warn' }, '临时全局 剩 ' + tgRemMin + 'm') : '';
+			if (tgBadgeEl && this._liveRefs) {
+				if (!Array.isArray(this._liveRefs.pTempBadges)) this._liveRefs.pTempBadges = [];
+				this._liveRefs.pTempBadges.push({ el: tgBadgeEl, until: dev.temp_global_until });
+			}
 
 			return E('div', { class: 've-dev-card' }, [
 				E('div', { class: 've-dev-main' }, [
@@ -1347,7 +1469,7 @@ return view.extend({
 						E('div', { class: 've-dev-name-row' }, [
 							E('span', { class: 've-dev-name' }, dev.remarks || dev.hostname || '--'),
 							E('span', { class: 've-badge ' + stCls }, stLbl),
-							tgRemMin > 0 ? E('span', { class: 've-badge warn' }, '临时全局 剩 ' + tgRemMin + 'm') : ''
+							tgBadgeEl
 						]),
 						E('div', { class: 've-sub ve-mono', style: 'margin-top:3px;' }, metaParts.join(' · ') || '--')
 					]),
@@ -1405,7 +1527,7 @@ return view.extend({
 				E('div', { class: 've-head' }, [
 					E('div', { style: 'display:flex;align-items:center;gap:8px;' }, [
 						E('div', { class: 've-title' }, '设备分流'),
-						E('span', { class: 've-badge info' }, (counts.active || 0) + ' / ' + (counts.online || 0) + ' 台'),
+						(() => { const b = E('span', { class: 've-badge info' }, (counts.active || 0) + ' / ' + (counts.online || 0) + ' 台'); if (this._liveRefs) this._liveRefs.pDevCntBadge = b; return b; })(),
 						hintEl
 					]),
 					E('div', { class: 've-seg' }, [btnBlack, btnWhite])
@@ -1532,6 +1654,8 @@ return view.extend({
 		const bxRangeBtns = {};
 		const bxSortBtns = {};
 		let lastBandixResp = null;
+		let bxInFlight = false;
+		let bxSeq = 0;
 
 		const rangeLabel = (r) => r === '7d' ? '近 7 天' : (r === '30d' ? '近 30 天' : '今日');
 
@@ -1599,6 +1723,7 @@ return view.extend({
 		};
 
 		const loadBandix = (rng, silent) => {
+			if (silent && bxInFlight) return Promise.resolve();
 			this.bandixRange = rng;
 			Object.keys(bxRangeBtns).forEach(k => {
 				bxRangeBtns[k].className = 've-seg-btn' + (k === rng ? ' active' : '');
@@ -1607,14 +1732,20 @@ return view.extend({
 				bxBadge.className = 've-badge info';
 				bxBadge.textContent = '加载中...';
 			}
+			bxInFlight = true;
+			const mySeq = ++bxSeq;
 			return callBandixUsage(rng).then(r => {
+				if (mySeq !== bxSeq) return;
 				lastBandixResp = r;
 				renderBandixTable(r);
 			}).catch(() => {
+				if (mySeq !== bxSeq) return;
 				if (!silent) {
 					bxBadge.className = 've-badge warn';
 					bxBadge.textContent = '读取失败';
 				}
+			}).finally(() => {
+				if (mySeq === bxSeq) bxInFlight = false;
 			});
 		};
 
@@ -1691,7 +1822,7 @@ return view.extend({
 			E('div', { class: 've-card' }, [
 				E('div', { class: 've-head' }, [
 					E('div', { class: 've-title' }, 'DNS 设置'),
-					E('span', { class: 've-badge ' + (d.dp_running === 1 ? 'ok' : '') }, d.dp_running === 1 ? 'dnsproxy 运行中' : '已停用')
+					(() => { const b = E('span', { class: 've-badge ' + (d.dp_running === 1 ? 'ok' : '') }, d.dp_running === 1 ? 'dnsproxy 运行中' : '已停用'); if (this._liveRefs) this._liveRefs.nDpBadge = b; return b; })()
 				]),
 				dualNet.node,
 				E('div', { class: 've-warn-box' }, '当前状态：noresolv=' + (d.noresolv || '0') + ' · allservers=' + (d.allservers || '0') + '（启用加密 DNS 时会自动验证进程存活）'),
@@ -1870,7 +2001,7 @@ return view.extend({
 				E('div', { class: 've-card' }, [
 					E('div', { class: 've-head' }, [
 						E('div', { class: 've-title' }, '散热风扇与指示灯'),
-						E('span', { class: 've-badge ok' }, (d.temp_c || '--') + '°C · ' + (d.fan_rpm || '0') + ' RPM · PWM ' + (d.fan_pwm || '0'))
+						(() => { const b = E('span', { class: 've-badge ok' }, (d.temp_c || '--') + '°C · ' + (d.fan_rpm || '0') + ' RPM · PWM ' + (d.fan_pwm || '0')); if (this._liveRefs) this._liveRefs.hFanBadge = b; return b; })()
 					]),
 					E('div', { class: 've-row' }, [E('div', { class: 've-lbl' }, '风扇档位'), fanPreset]),
 					E('div', { class: 've-row' }, [E('div', { class: 've-lbl' }, '手动 PWM (0-255)'), fanManual]),
@@ -1905,6 +2036,8 @@ return view.extend({
 	},
 
 	buildContent: function (data, container) {
+		this._lastData = data || {};
+		this._liveRefs = {};
 		const s = (data && data.summary) || {};
 		const c = (data && data.campus) || {};
 		const dn = (data && data.dns) || {};
@@ -1930,7 +2063,7 @@ return view.extend({
 				if (window.history && window.history.replaceState) {
 					window.history.replaceState(null, '', '#' + t.id);
 				}
-				this.buildContent(data, container);
+				this.buildContent(this._lastData || data, container);
 			}
 		}, t.label));
 
@@ -1944,20 +2077,52 @@ return view.extend({
 		const memStrip = (s.mem_total_mb > 0) ? (s.mem_avail_mb + '/' + s.mem_total_mb + ' MB') : '--';
 		const modeBadge = c.campus_mode === 'ua3f' ? '内核 + UA3F' : '原生内核';
 
+		const wanIpEl = E('strong', {}, s.wan_ip || '--');
+		const wanUpEl = E('strong', {}, fmtUptime(s.wan_uptime));
+		const devStripEl = E('strong', {}, devStrip);
+		const tempFanEl = E('strong', {}, (dl.temp_c || '--') + '°C / ' + (dl.fan_rpm || '0') + ' RPM');
+		const memStripEl = E('strong', {}, memStrip);
+		const verBadgeEl = E('span', { class: 've-badge info' }, (s.ve_version && s.ve_version !== VE_VERSION) ? (VE_VERSION + '/' + s.ve_version) : VE_VERSION);
+		const modeBadgeEl = E('span', { class: 've-badge ok' }, modeBadge);
+		const dnsBadgeEl = E('span', { class: 've-badge ' + (dn.pw_enabled === '1' ? 'ok' : (dn.dp_running === 1 ? 'ok' : '')) },
+			dn.pw_enabled === '1' ? 'PassWall2' : (dn.dp_running === 1 ? 'Dnsproxy DoH' : '直连 DNS'));
+
+		this._liveRefs.wanIp = wanIpEl;
+		this._liveRefs.wanUptime = wanUpEl;
+		this._liveRefs.devStrip = devStripEl;
+		this._liveRefs.tempFan = tempFanEl;
+		this._liveRefs.memStrip = memStripEl;
+		this._liveRefs.verBadge = verBadgeEl;
+		this._liveRefs.modeBadge = modeBadgeEl;
+		this._liveRefs.dnsBadge = dnsBadgeEl;
+
+		const autoBtn = E('button', {
+			type: 'button',
+			class: 'btn cbi-button ' + (this.ovAutoRefresh ? 'cbi-button-apply' : ''),
+			click: () => {
+				this.ovAutoRefresh = !this.ovAutoRefresh;
+				autoBtn.textContent = this.ovAutoRefresh ? '自动 5s' : '已暂停';
+				autoBtn.className = 'btn cbi-button ' + (this.ovAutoRefresh ? 'cbi-button-apply' : '');
+				if (this.ovAutoRefresh) this.pollOverviewOnce();
+			}
+		}, this.ovAutoRefresh ? '自动 5s' : '已暂停');
+
 		const root = E('div', { class: 've-wrap' }, [
 			E('div', { class: 've-strip' }, [
 				E('div', { class: 've-strip-items' }, [
-					E('span', { class: 've-strip-kv' }, ['WAN ', E('strong', {}, s.wan_ip || '--')]),
-					E('span', { class: 've-strip-kv' }, ['在线 ', E('strong', {}, fmtUptime(s.wan_uptime))]),
-					E('span', { class: 've-strip-kv' }, ['设备 ', E('strong', {}, devStrip)]),
-					E('span', { class: 've-strip-kv' }, ['温控 ', E('strong', {}, (dl.temp_c || '--') + '°C / ' + (dl.fan_rpm || '0') + ' RPM')]),
-					E('span', { class: 've-strip-kv' }, ['可用内存 ', E('strong', {}, memStrip)]),
-					E('span', { class: 've-badge info' }, (s.ve_version && s.ve_version !== VE_VERSION) ? (VE_VERSION + '/' + s.ve_version) : VE_VERSION),
-					E('span', { class: 've-badge ok' }, modeBadge),
-					E('span', { class: 've-badge ' + (dn.pw_enabled === '1' ? 'ok' : (dn.dp_running === 1 ? 'ok' : '')) },
-						dn.pw_enabled === '1' ? 'PassWall2' : (dn.dp_running === 1 ? 'Dnsproxy DoH' : '直连 DNS'))
+					E('span', { class: 've-strip-kv' }, ['WAN ', wanIpEl]),
+					E('span', { class: 've-strip-kv' }, ['在线 ', wanUpEl]),
+					E('span', { class: 've-strip-kv', title: '活跃：近几秒有通信；在线：ARP 表已连接（含休眠）；租约：DHCP 历史分配总数' }, ['设备 ', devStripEl]),
+					E('span', { class: 've-strip-kv' }, ['温控 ', tempFanEl]),
+					E('span', { class: 've-strip-kv' }, ['可用内存 ', memStripEl]),
+					verBadgeEl,
+					modeBadgeEl,
+					dnsBadgeEl
 				]),
-				E('button', { class: 'btn cbi-button', click: () => refresh() }, '刷新')
+				E('div', { style: 'display:flex;gap:6px;align-items:center;' }, [
+					autoBtn,
+					E('button', { class: 'btn cbi-button', click: () => refresh() }, '刷新')
+				])
 			]),
 
 			E('div', { class: 've-tabs' }, tabBtns),
@@ -1967,6 +2132,7 @@ return view.extend({
 
 		container.innerHTML = '';
 		container.appendChild(root);
+		this.ensureOverviewPoller();
 	},
 
 	render: function (data) {

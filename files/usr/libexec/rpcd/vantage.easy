@@ -1,5 +1,5 @@
 #!/bin/sh
-# rpcd backend for luci-app-vantage-easy v6.2 (OpenWrt 25.12)
+# rpcd backend for luci-app-vantage-easy v6.3 (OpenWrt 25.12)
 . /usr/share/libubox/jshn.sh
 
 NFT_L3_FILE="/etc/nftables.d/90-campus-ttl.nft"
@@ -80,6 +80,17 @@ find_shunt_sec() {
 	echo ""
 }
 
+read_nft_fw4_terse() {
+	if [ -n "${NFT_FW4_CACHE:-}" ]; then
+		return
+	fi
+	if command -v nft >/dev/null 2>&1; then
+		NFT_FW4_CACHE="$(nft -t list table inet fw4 2>/dev/null || nft -t list ruleset 2>/dev/null || true)"
+	else
+		NFT_FW4_CACHE=""
+	fi
+}
+
 read_nft_l3_state() {
 	nft_ttl=0
 	nft_tcpts=0
@@ -95,8 +106,9 @@ read_nft_l3_state() {
 		grep -qE '^[[:space:]]*[^#].*ip id set' "$NFT_L3_FILE" 2>/dev/null && nft_ipid=1
 	fi
 
-	if command -v nft >/dev/null 2>&1; then
-		rs="$(nft list ruleset 2>/dev/null)"
+	read_nft_fw4_terse
+	if [ -n "$NFT_FW4_CACHE" ]; then
+		rs="$NFT_FW4_CACHE"
 		in_line="$(printf '%s\n' "$rs" | grep -E '(ttl == 1|ip ttl 1).*ip ttl set 64' | head -n 1)"
 		out_line="$(printf '%s\n' "$rs" | grep -E 'ip ttl set 64' | grep -v -E 'ttl == 1|ip ttl 1' | head -n 1)"
 		ts_line="$(printf '%s\n' "$rs" | grep -E 'timestamp' | grep -E 'packets [0-9]+' | head -n 1)"
@@ -217,8 +229,9 @@ read_campus_bypass_state() {
 		grep -qE '^[[:space:]]*[^#].*(th dport 53|dport 53).*redirect' "$NFT_BYPASS_FILE" 2>/dev/null && bypass_dns=1
 	fi
 
-	if command -v nft >/dev/null 2>&1; then
-		rs_bp="$(nft list ruleset 2>/dev/null)"
+	read_nft_fw4_terse
+	if [ -n "$NFT_FW4_CACHE" ]; then
+		rs_bp="$NFT_FW4_CACHE"
 		v6_l="$(printf '%s\n' "$rs_bp" | grep -E 'meta nfproto ipv6.*drop' | grep -E 'packets [0-9]+' | head -n 1)"
 		ntp_l="$(printf '%s\n' "$rs_bp" | grep -E 'udp dport 123.*redirect' | grep -E 'packets [0-9]+' | head -n 1)"
 		dns_l="$(printf '%s\n' "$rs_bp" | grep -E '(th dport 53|dport 53).*redirect' | grep -E 'packets [0-9]+' | head -n 1)"
@@ -398,7 +411,7 @@ read_wan_runtime() {
 							if (r.target == "0.0.0.0" && r.nexthop) { gw = r.nexthop; break; }
 						}
 					}
-					printf("wan_ip=%s\nwan_gw=%s\nwan_up=%d\nwan_uptime=%d\n", ip, gw, up, ut);
+					ip = replace(ip, /[^0-9a-fA-F.:-]/g, ""); gw = replace(gw, /[^0-9a-fA-F.:-]/g, ""); printf("wan_ip=%s\nwan_gw=%s\nwan_up=%d\nwan_uptime=%d\n", ip, gw, up, ut);
 				} catch (e) {}
 			' 2>/dev/null)"
 		fi
@@ -1204,23 +1217,6 @@ bandix_usage_fn() {
 					tx_rate: lv.tx_rate
 				});
 			}
-			if (false) {
-				for (let m, lv in live_by_mac) {
-					let tb = lv.rx + lv.tx;
-					total_rx += lv.rx;
-					total_tx += lv.tx;
-					total_bytes += tb;
-					push(devices, {
-						mac: m,
-						name: custom_names[m] || lv.host || lv.ip || m,
-						ip: lv.ip,
-						rx_bytes: lv.rx,
-						tx_bytes: lv.tx,
-						total_bytes: tb,
-						rx_rate: lv.rx_rate,
-						tx_rate: lv.tx_rate
-					});
-				}
 			}
 
 			if (total_bytes <= 0) {
@@ -1264,6 +1260,7 @@ campus_p0f_probe_fn() {
 	wan_dev="$(uci -q get network.wan.device || echo eth0)"
 	[ -z "$wan_dev" ] && wan_dev="eth0"
 
+	NFT_FW4_CACHE=""
 	read_nft_l3_state
 	read_campus_bypass_state
 	ttl0="$(printf '%s' "$ttl_out_pkts" | tr -cd '0-9')"; [ -z "$ttl0" ] && ttl0=0
@@ -1307,6 +1304,7 @@ campus_p0f_probe_fn() {
 	[ -n "$td_pid" ] && kill -KILL "$td_pid" 2>/dev/null || true
 	wait 2>/dev/null || true
 
+	NFT_FW4_CACHE=""
 	read_nft_l3_state
 	read_campus_bypass_state
 	ttl1="$(printf '%s' "$ttl_out_pkts" | tr -cd '0-9')"; [ -z "$ttl1" ] && ttl1=0
@@ -1459,6 +1457,7 @@ campus_p0f_probe_fn() {
 }
 
 read_overview() {
+	NFT_FW4_CACHE=""
 	read_wan_runtime
 	read_nft_l3_state
 	read_campus_bypass_state
@@ -1545,10 +1544,12 @@ read_overview() {
 	for fp in /sys/class/hwmon/hwmon3/fan1_input /sys/class/hwmon/hwmon*/fan1_input; do
 		if [ -r "$fp" ]; then fan_rpm="$(cat "$fp" 2>/dev/null | tr -d '\r\n ')"; break; fi
 	done
+	[ -z "$fan_rpm" ] && fan_rpm="0"
 	fan_pwm="0"
 	for pp in /sys/class/hwmon/hwmon3/pwm1 /sys/class/hwmon/hwmon*/pwm1; do
 		if [ -r "$pp" ]; then fan_pwm="$(cat "$pp" 2>/dev/null | tr -d '\r\n ')"; break; fi
 	done
+	[ -z "$fan_pwm" ] && fan_pwm="0"
 
 	fc_mode="$(uci -q get fancontrol.main.mode || echo auto)"
 	fc_low="$(uci -q get fancontrol.main.auto_temp_low || echo 55)"
@@ -1572,7 +1573,7 @@ read_overview() {
 	json_init
 
 	json_add_object "summary"
-		json_add_string "ve_version" "v6.2"
+		json_add_string "ve_version" "v6.3"
 		json_add_string "router_model" "$router_model"
 		json_add_string "router_hostname" "$router_hostname"
 		json_add_string "lan_ip" "$lan_ip"
@@ -1815,7 +1816,7 @@ EOF
 							uci -q commit passwall2 || true
 							/etc/init.d/passwall2 restart >/dev/null 2>&1 || true
 						fi
-					) >/dev/null 2>&1 &
+					) >/dev/null 2>&1 </dev/null &
 					echo '{ "ok": true, "active": true, "capture_until": '"$until_s"', "message": "已开启 60 秒临时抓取，到点自动关闭日志释放内存" }'
 				fi
 				;;
@@ -1999,7 +2000,7 @@ EOF
 							let raw = s.sources || "";
 							let arr = type(raw) == "array" ? raw : split(trim(raw), /[ \t,]+/);
 							for (let x in arr) {
-								if (x == src) { sec = s[".name"]; break; }
+								if (uc(x) == uc(src)) { sec = s[".name"]; break; }
 							}
 						});
 					}
@@ -2169,7 +2170,7 @@ EOF
 					bport="$(uci -q get bandix.general.port | tr -cd '0-9' 2>/dev/null || true)"; [ -z "$bport" ] && bport="8686"
 					MAC_LC="$(printf '%s' "$clean_mac" | tr 'A-F' 'a-f')"
 					BD_PAYLOAD="$(MAC_LC="$MAC_LC" REM_IN="$clean_rem" ucode -e 'print(sprintf("%J", { mac: getenv("MAC_LC"), hostname: getenv("REM_IN") || "" }))' 2>/dev/null || echo '')"
-					[ -n "$BD_PAYLOAD" ] && curl -s --max-time 2 -X POST -H "Content-Type: application/json" -d "$BD_PAYLOAD" "http://127.0.0.1:${bport}/api/traffic/bindings" >/dev/null 2>&1 &
+					[ -n "$BD_PAYLOAD" ] && curl -s --max-time 2 -X POST -H "Content-Type: application/json" -d "$BD_PAYLOAD" "http://127.0.0.1:${bport}/api/traffic/bindings" >/dev/null 2>&1 </dev/null &
 				else
 					echo '{ "ok": false, "message": "缺少 ucode 运行环境" }'
 				fi
