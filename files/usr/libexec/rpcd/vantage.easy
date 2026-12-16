@@ -1,5 +1,5 @@
 #!/bin/sh
-# rpcd backend for luci-app-vantage-easy v6.1 (OpenWrt 25.12)
+# rpcd backend for luci-app-vantage-easy v6.2 (OpenWrt 25.12)
 . /usr/share/libubox/jshn.sh
 
 NFT_L3_FILE="/etc/nftables.d/90-campus-ttl.nft"
@@ -1143,12 +1143,12 @@ bandix_usage_fn() {
 						let m = uc(it.mac || it.m || "");
 						if (!length(m)) continue;
 						live_by_mac[m] = {
-							ip: it.ip || it.ip4 || it.ipv4 || "",
-							host: it.hostname || it.host || it.h || "",
-							rx: int(it.wan_rx_bytes ?? it.wide_rx_bytes ?? it.total_rx_bytes ?? it.wr_b ?? it.rx_b ?? 0),
-							tx: int(it.wan_tx_bytes ?? it.wide_tx_bytes ?? it.total_tx_bytes ?? it.wt_b ?? it.tx_b ?? 0),
-							rx_rate: int(it.wan_rx_rate ?? it.wide_rx_rate ?? it.total_rx_rate ?? it.wr_r ?? it.rx_r ?? 0),
-							tx_rate: int(it.wan_tx_rate ?? it.wide_tx_rate ?? it.total_tx_rate ?? it.wt_r ?? it.tx_r ?? 0)
+							ip: it.ip4 || it.ip || it.ipv4 || "",
+							host: it.host || it.hostname || it.h || "",
+							rx: int(it.w_rx_b ?? it.wan_rx_bytes ?? it.t_rx_b ?? it.total_rx_bytes ?? it.rx_b ?? 0),
+							tx: int(it.w_tx_b ?? it.wan_tx_bytes ?? it.t_tx_b ?? it.total_tx_bytes ?? it.tx_b ?? 0),
+							rx_rate: int(it.w_rx_r ?? it.wan_rx_rate ?? it.t_rx_r ?? it.total_rx_rate ?? it.rx_r ?? 0),
+							tx_rate: int(it.w_tx_r ?? it.wan_tx_rate ?? it.t_tx_r ?? it.total_tx_rate ?? it.tx_r ?? 0)
 						};
 					}
 				}
@@ -1188,7 +1188,23 @@ bandix_usage_fn() {
 				}
 			} catch (e) {}
 
-			if (!length(devices)) {
+			let seen_mac = {};
+			for (let d in devices) if (d.mac) seen_mac[d.mac] = true;
+			for (let m, lv in live_by_mac) {
+				if (seen_mac[m]) continue;
+				let tb = lv.rx + lv.tx;
+				push(devices, {
+					mac: m,
+					name: custom_names[m] || lv.host || lv.ip || m,
+					ip: lv.ip,
+					rx_bytes: lv.rx,
+					tx_bytes: lv.tx,
+					total_bytes: tb,
+					rx_rate: lv.rx_rate,
+					tx_rate: lv.tx_rate
+				});
+			}
+			if (false) {
 				for (let m, lv in live_by_mac) {
 					let tb = lv.rx + lv.tx;
 					total_rx += lv.rx;
@@ -1556,7 +1572,7 @@ read_overview() {
 	json_init
 
 	json_add_object "summary"
-		json_add_string "ve_version" "v6.1"
+		json_add_string "ve_version" "v6.2"
 		json_add_string "router_model" "$router_model"
 		json_add_string "router_hostname" "$router_hostname"
 		json_add_string "lan_ip" "$lan_ip"
@@ -2150,6 +2166,10 @@ EOF
 							print(sprintf("%J", { ok: false, message: "无法写入设备备注文件" }));
 						}
 					' 2>/dev/null
+					bport="$(uci -q get bandix.general.port | tr -cd '0-9' 2>/dev/null || true)"; [ -z "$bport" ] && bport="8686"
+					MAC_LC="$(printf '%s' "$clean_mac" | tr 'A-F' 'a-f')"
+					BD_PAYLOAD="$(MAC_LC="$MAC_LC" REM_IN="$clean_rem" ucode -e 'print(sprintf("%J", { mac: getenv("MAC_LC"), hostname: getenv("REM_IN") || "" }))' 2>/dev/null || echo '')"
+					[ -n "$BD_PAYLOAD" ] && curl -s --max-time 2 -X POST -H "Content-Type: application/json" -d "$BD_PAYLOAD" "http://127.0.0.1:${bport}/api/traffic/bindings" >/dev/null 2>&1 &
 				else
 					echo '{ "ok": false, "message": "缺少 ucode 运行环境" }'
 				fi
