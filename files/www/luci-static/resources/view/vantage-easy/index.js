@@ -3,6 +3,8 @@
 'require rpc';
 'require ui';
 
+const VE_VERSION = 'v6.0';
+
 const callOverview = rpc.declare({ object: 'vantage.easy', method: 'overview', expect: {} });
 const callPw2Panel = rpc.declare({ object: 'vantage.easy', method: 'pw2_panel', expect: {} });
 const callPw2Conns = rpc.declare({ object: 'vantage.easy', method: 'pw2_conns', expect: {} });
@@ -142,6 +144,47 @@ function fmtBytes(b) {
 }
 
 
+
+function fmtRate(bps) {
+	const v = Number(bps) || 0;
+	if (v < 1024) return Math.round(v) + ' B/s';
+	if (v < 1048576) return (v / 1024).toFixed(1) + ' KB/s';
+	if (v < 1073741824) return (v / 1048576).toFixed(2) + ' MB/s';
+	return (v / 1073741824).toFixed(2) + ' GB/s';
+}
+
+function buildSparklineHtml(rxHist, txHist) {
+	const w = 320, h = 68, padTop = 8, padBot = 6;
+	const n = Math.max(rxHist.length, txHist.length, 2);
+	let peak = 10240;
+	for (let i = 0; i < rxHist.length; i++) if (rxHist[i] > peak) peak = rxHist[i];
+	for (let i = 0; i < txHist.length; i++) if (txHist[i] > peak) peak = txHist[i];
+	const mkPts = (arr) => {
+		const pts = [];
+		const len = arr.length;
+		const offset = Math.max(0, n - len);
+		for (let i = 0; i < len; i++) {
+			const x = ((offset + i) / (n - 1)) * w;
+			const y = h - padBot - ((Math.max(0, arr[i]) / peak) * (h - padTop - padBot));
+			pts.push(x.toFixed(1) + ',' + y.toFixed(1));
+		}
+		return pts;
+	};
+	const rxPts = mkPts(rxHist);
+	const txPts = mkPts(txHist);
+	const rxLine = rxPts.length >= 2 ? rxPts.join(' ') : '0,' + (h - padBot) + ' ' + w + ',' + (h - padBot);
+	const txLine = txPts.length >= 2 ? txPts.join(' ') : '0,' + (h - padBot) + ' ' + w + ',' + (h - padBot);
+	const rxArea = rxPts.length >= 2 ? (rxPts[0].split(',')[0] + ',' + (h - padBot) + ' ' + rxLine + ' ' + rxPts[rxPts.length - 1].split(',')[0] + ',' + (h - padBot)) : '';
+	return '<svg viewBox="0 0 ' + w + ' ' + h + '" width="100%" height="' + h + '" preserveAspectRatio="none" style="display:block;">'
+		+ '<line x1="0" y1="22" x2="' + w + '" y2="22" stroke="rgba(148,163,184,.22)" stroke-dasharray="3,3" stroke-width="1"/>'
+		+ '<line x1="0" y1="45" x2="' + w + '" y2="45" stroke="rgba(148,163,184,.22)" stroke-dasharray="3,3" stroke-width="1"/>'
+		+ (rxArea ? '<polygon points="' + rxArea + '" fill="rgba(5,150,105,.12)"/>' : '')
+		+ '<polyline fill="none" stroke="#059669" stroke-width="2" stroke-linejoin="round" points="' + rxLine + '"/>'
+		+ '<polyline fill="none" stroke="#d97706" stroke-width="1.8" stroke-linejoin="round" points="' + txLine + '"/>'
+		+ '<text x="' + (w - 4) + '" y="13" text-anchor="end" font-size="10" fill="#64748b" font-family="monospace">峰值 ' + fmtRate(peak) + '</text>'
+		+ '</svg>';
+}
+
 function extractRootDomain(host) {
 	const h = String(host || '').trim().toLowerCase().replace(/^domain:/, '');
 	if (!h || /^[0-9.]+$/.test(h) || h.indexOf(':') >= 0) return '';
@@ -268,10 +311,9 @@ return view.extend({
 	},
 
 	stopConnTimer: function () {
-		if (this.connTimer) {
-			clearInterval(this.connTimer);
-			this.connTimer = null;
-		}
+		if (this.connTimer) { clearInterval(this.connTimer); this.connTimer = null; }
+		if (this._capPollTimer) { clearInterval(this._capPollTimer); this._capPollTimer = null; }
+		if (this._bandixTimer) { clearInterval(this._bandixTimer); this._bandixTimer = null; }
 	},
 
 	// -----------------------------------------------------------------------
@@ -1512,65 +1554,126 @@ return view.extend({
 			])
 		])) : [E('div', { class: 've-sub' }, '暂无端口转发规则')];
 
-		// Bandix Per-Device Traffic Ranking (1d / 7d / 30d)
+		// Unified Real-time WAN Exchange + Bandix Per-Device Traffic Ranking (1d / 7d / 30d)
 		this.bandixRange = this.bandixRange || '1d';
+		this.bandixSort = this.bandixSort || 'total';
+		if (typeof this.bandixLive === 'undefined') this.bandixLive = true;
+		this.bxRxHist = this.bxRxHist || [];
+		this.bxTxHist = this.bxTxHist || [];
+
 		const bxBadge = E('span', { class: 've-badge info' }, '加载中...');
+		const bxLiveRxEl = E('div', { class: 've-mono', style: 'font-size:20px;font-weight:700;color:#059669;line-height:1.15;' }, '↓ 0 B/s');
+		const bxLiveTxEl = E('div', { class: 've-mono', style: 'font-size:20px;font-weight:700;color:#d97706;line-height:1.15;' }, '↑ 0 B/s');
+		const bxLiveSub = E('div', { class: 've-sub', style: 'margin-top:4px;' }, '每 2 秒自动更新 · 切出标签页暂停');
+		const bxSparkWrap = E('div', { style: 'flex:1;min-width:200px;background:rgba(15,23,42,.025);border:1px solid var(--ve-bd);border-radius:10px;padding:6px 8px;' });
+		bxSparkWrap.innerHTML = buildSparklineHtml(this.bxRxHist, this.bxTxHist);
+
 		const bxKpiTotal = E('div', { class: 've-kpi-val' }, '--');
 		const bxKpiRx = E('div', { class: 've-kpi-val' }, '--');
 		const bxKpiTx = E('div', { class: 've-kpi-val' }, '--');
 		const bxList = E('div', { style: 'margin-top:10px;display:flex;flex-direction:column;gap:8px;' });
 		const bxRangeBtns = {};
+		const bxSortBtns = {};
+		let lastBandixResp = null;
 
-		const loadBandix = (rng) => {
+		const renderBandixList = (r) => {
+			bxList.innerHTML = '';
+			if (!r || !r.running) {
+				bxBadge.className = 've-badge warn';
+				bxBadge.textContent = '未连接';
+				bxKpiTotal.textContent = '--';
+				bxKpiRx.textContent = '--';
+				bxKpiTx.textContent = '--';
+				bxList.appendChild(E('div', { class: 've-sub' }, (r && r.message) || 'Bandix 未运行'));
+				return;
+			}
+			const devs = (Array.isArray(r.devices) ? r.devices : []).slice();
+			const activeFlowCnt = devs.filter(d => ((d.rx_rate || 0) + (d.tx_rate || 0)) >= 1024).length;
+			bxBadge.className = 've-badge ok';
+			bxBadge.textContent = devs.length + ' 台 · ' + activeFlowCnt + ' 台传输中';
+			bxKpiTotal.textContent = fmtBytes(r.total_bytes || 0);
+			bxKpiRx.textContent = fmtBytes(r.total_rx || 0);
+			bxKpiTx.textContent = fmtBytes(r.total_tx || 0);
+
+			if (!devs.length) {
+				bxList.appendChild(E('div', { class: 've-sub' }, '该时间段暂无流量记录'));
+				return;
+			}
+
+			if (this.bandixSort === 'live') {
+				devs.sort((a, b) => ((b.rx_rate || 0) + (b.tx_rate || 0)) - ((a.rx_rate || 0) + (a.tx_rate || 0)) || (b.total_bytes || 0) - (a.total_bytes || 0));
+			} else {
+				devs.sort((a, b) => (b.total_bytes || 0) - (a.total_bytes || 0));
+			}
+
+			const sumLive = devs.reduce((acc, d) => acc + (d.rx_rate || 0) + (d.tx_rate || 0), 0);
+			devs.slice(0, 20).forEach(item => {
+				const liveSum = (item.rx_rate || 0) + (item.tx_rate || 0);
+				const hasLive = liveSum >= 512;
+				const pct = this.bandixSort === 'live'
+					? (sumLive > 0 ? Math.min(100, Math.round((liveSum * 1000) / sumLive) / 10) : 0)
+					: Math.min(100, Math.max(0, Number(item.pct || 0)));
+				const barColor = this.bandixSort === 'live'
+					? 'linear-gradient(90deg,#059669,#d97706)'
+					: 'linear-gradient(90deg,#2563eb,#0ea5e9)';
+				bxList.appendChild(E('div', { style: 'padding:9px 11px;border-radius:10px;border:1px solid ' + (hasLive ? 'rgba(5,150,105,.32)' : 'var(--ve-bd)') + ';background:' + (hasLive ? 'rgba(5,150,105,.035)' : 'rgba(15,23,42,.02)') + ';' }, [
+					E('div', { style: 'display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;' }, [
+						E('div', { style: 'display:flex;align-items:center;gap:8px;min-width:0;flex-wrap:wrap;' }, [
+							E('span', { style: 'font-weight:600;font-size:13px;' }, item.name || item.ip || item.mac || '--'),
+							item.ip ? E('span', { class: 've-sub ve-mono' }, item.ip) : '',
+							hasLive ? E('span', { class: 've-badge ok ve-mono' }, '↓' + fmtRate(item.rx_rate || 0) + ' ↑' + fmtRate(item.tx_rate || 0)) : ''
+						]),
+						E('div', { class: 've-mono', style: 'font-size:12.5px;display:flex;gap:10px;flex-wrap:wrap;' }, [
+							E('span', { style: 'color:#059669;' }, '↓ ' + fmtBytes(item.rx_bytes || 0)),
+							E('span', { style: 'color:#d97706;' }, '↑ ' + fmtBytes(item.tx_bytes || 0)),
+							E('strong', {}, fmtBytes(item.total_bytes || 0) + ' (' + pct + '%)')
+						])
+					]),
+					E('div', { style: 'height:5px;border-radius:99px;background:rgba(148,163,184,.2);margin-top:6px;overflow:hidden;' }, [
+						E('div', { style: 'height:100%;border-radius:99px;background:' + barColor + ';width:' + pct + '%;' })
+					])
+				]));
+			});
+		};
+
+		const loadBandix = (rng, silent) => {
 			this.bandixRange = rng;
 			Object.keys(bxRangeBtns).forEach(k => {
 				bxRangeBtns[k].className = 've-seg-btn' + (k === rng ? ' active' : '');
 			});
-			bxBadge.className = 've-badge info';
-			bxBadge.textContent = '加载中...';
+			if (!silent) {
+				bxBadge.className = 've-badge info';
+				bxBadge.textContent = '加载中...';
+			}
 			return callBandixUsage(rng).then(r => {
-				bxList.innerHTML = '';
-				if (!r || !r.running) {
-					bxBadge.className = 've-badge warn';
-					bxBadge.textContent = '未连接';
-					bxKpiTotal.textContent = '--';
-					bxKpiRx.textContent = '--';
-					bxKpiTx.textContent = '--';
-					bxList.appendChild(E('div', { class: 've-sub' }, (r && r.message) || 'Bandix 未运行'));
-					return;
+				lastBandixResp = r;
+				let curRx = Number((r && r.live_rx_rate) || 0);
+				let curTx = Number((r && r.live_tx_rate) || 0);
+				if (r && r.ts_ms && (r.wan_dev_rx > 0 || r.wan_dev_tx > 0)) {
+					if (this._lastWanTs && r.ts_ms > this._lastWanTs && curRx === 0 && curTx === 0) {
+						const dt = (r.ts_ms - this._lastWanTs) / 1000;
+						if (dt > 0.2 && dt < 30) {
+							curRx = Math.max(0, (r.wan_dev_rx - this._lastWanRx) / dt);
+							curTx = Math.max(0, (r.wan_dev_tx - this._lastWanTx) / dt);
+						}
+					}
+					this._lastWanTs = r.ts_ms;
+					this._lastWanRx = r.wan_dev_rx;
+					this._lastWanTx = r.wan_dev_tx;
 				}
-				const devs = Array.isArray(r.devices) ? r.devices : [];
-				bxBadge.className = 've-badge ok';
-				bxBadge.textContent = devs.length + ' 台设备';
-				bxKpiTotal.textContent = fmtBytes(r.total_bytes || 0);
-				bxKpiRx.textContent = fmtBytes(r.total_rx || 0);
-				bxKpiTx.textContent = fmtBytes(r.total_tx || 0);
-				if (!devs.length) {
-					bxList.appendChild(E('div', { class: 've-sub' }, '该时间段暂无流量记录'));
-					return;
-				}
-				devs.slice(0, 20).forEach(item => {
-					const pct = Math.min(100, Math.max(0, Number(item.pct || 0)));
-					bxList.appendChild(E('div', { style: 'padding:9px 11px;border-radius:10px;border:1px solid var(--ve-bd);background:rgba(15,23,42,.02);' }, [
-						E('div', { style: 'display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;' }, [
-							E('div', { style: 'display:flex;align-items:center;gap:8px;min-width:0;' }, [
-								E('span', { style: 'font-weight:600;font-size:13px;' }, item.name || item.ip || item.mac || '--'),
-								item.ip ? E('span', { class: 've-sub ve-mono' }, item.ip) : ''
-							]),
-							E('div', { class: 've-mono', style: 'font-size:12.5px;display:flex;gap:10px;flex-wrap:wrap;' }, [
-								E('span', { style: 'color:#059669;' }, '↓ ' + fmtBytes(item.rx_bytes || 0)),
-								E('span', { style: 'color:#d97706;' }, '↑ ' + fmtBytes(item.tx_bytes || 0)),
-								E('strong', {}, fmtBytes(item.total_bytes || 0) + ' (' + pct + '%)')
-							])
-						]),
-						E('div', { style: 'height:5px;border-radius:99px;background:rgba(148,163,184,.2);margin-top:6px;overflow:hidden;' }, [
-							E('div', { style: 'height:100%;border-radius:99px;background:linear-gradient(90deg,#2563eb,#0ea5e9);width:' + pct + '%;' })
-						])
-					]));
-				});
+				bxLiveRxEl.textContent = '↓ ' + fmtRate(curRx);
+				bxLiveTxEl.textContent = '↑ ' + fmtRate(curTx);
+				this.bxRxHist.push(curRx);
+				this.bxTxHist.push(curTx);
+				if (this.bxRxHist.length > 30) this.bxRxHist.shift();
+				if (this.bxTxHist.length > 30) this.bxTxHist.shift();
+				bxSparkWrap.innerHTML = buildSparklineHtml(this.bxRxHist, this.bxTxHist);
+				renderBandixList(r);
 			}).catch(() => {
-				bxBadge.className = 've-badge warn';
-				bxBadge.textContent = '读取失败';
+				if (!silent) {
+					bxBadge.className = 've-badge warn';
+					bxBadge.textContent = '读取失败';
+				}
 			});
 		};
 
@@ -1578,35 +1681,81 @@ return view.extend({
 			const b = E('button', {
 				type: 'button',
 				class: 've-seg-btn' + (this.bandixRange === id ? ' active' : ''),
-				click: () => loadBandix(id)
+				click: () => loadBandix(id, false)
 			}, lbl);
 			bxRangeBtns[id] = b;
 			return b;
 		};
 
+		const mkSortBtn = (id, lbl) => {
+			const b = E('button', {
+				type: 'button',
+				class: 've-seg-btn' + (this.bandixSort === id ? ' active' : ''),
+				click: () => {
+					this.bandixSort = id;
+					Object.keys(bxSortBtns).forEach(k => {
+						bxSortBtns[k].className = 've-seg-btn' + (k === id ? ' active' : '');
+					});
+					if (lastBandixResp) renderBandixList(lastBandixResp);
+				}
+			}, lbl);
+			bxSortBtns[id] = b;
+			return b;
+		};
+
+		const liveToggleBtn = E('button', {
+			type: 'button',
+			class: 'btn cbi-button ' + (this.bandixLive ? 'cbi-button-apply' : ''),
+			click: () => {
+				this.bandixLive = !this.bandixLive;
+				liveToggleBtn.textContent = this.bandixLive ? '实时 2s' : '已暂停';
+				liveToggleBtn.className = 'btn cbi-button ' + (this.bandixLive ? 'cbi-button-apply' : '');
+				bxLiveSub.textContent = this.bandixLive ? '每 2 秒自动更新 · 切出标签页暂停' : '实时刷新已暂停，点击恢复';
+				if (this.bandixLive) loadBandix(this.bandixRange, true);
+			}
+		}, this.bandixLive ? '实时 2s' : '已暂停');
+
 		const bandixCard = E('div', { class: 've-card' }, [
 			E('div', { class: 've-head' }, [
-				E('div', { style: 'display:flex;align-items:center;gap:8px;' }, [
-					E('div', { class: 've-title' }, '设备流量排行 (Bandix)'),
+				E('div', { style: 'display:flex;align-items:center;gap:8px;flex-wrap:wrap;' }, [
+					E('div', { class: 've-title' }, '实时交换量与设备流量 (Bandix)'),
 					bxBadge
 				]),
 				E('div', { style: 'display:flex;align-items:center;gap:6px;flex-wrap:wrap;' }, [
+					E('div', { class: 've-seg' }, [
+						mkSortBtn('live', '按实时'),
+						mkSortBtn('total', '按累计')
+					]),
 					E('div', { class: 've-seg' }, [
 						mkBxBtn('1d', '今日'),
 						mkBxBtn('7d', '近 7 天'),
 						mkBxBtn('30d', '近 30 天')
 					]),
-					E('button', { type: 'button', class: 'btn cbi-button', click: () => loadBandix(this.bandixRange) }, '刷新')
+					liveToggleBtn
 				])
 			]),
+			E('div', { style: 'display:flex;align-items:stretch;gap:12px;flex-wrap:wrap;margin-bottom:10px;' }, [
+				E('div', { style: 'min-width:170px;display:flex;flex-direction:column;justify-content:center;padding:8px 12px;border-radius:10px;border:1px solid var(--ve-bd);background:rgba(15,23,42,.02);' }, [
+					E('div', { style: 'display:flex;gap:14px;align-items:baseline;flex-wrap:wrap;' }, [bxLiveRxEl, bxLiveTxEl]),
+					bxLiveSub
+				]),
+				bxSparkWrap
+			]),
 			E('div', { class: 've-g-chip3', style: 'margin-top:0;' }, [
-				E('div', { class: 've-kpi' }, [E('div', { class: 've-kpi-lbl' }, '总流量'), bxKpiTotal]),
-				E('div', { class: 've-kpi' }, [E('div', { class: 've-kpi-lbl' }, '总下行 ↓'), bxKpiRx]),
-				E('div', { class: 've-kpi' }, [E('div', { class: 've-kpi-lbl' }, '总上行 ↑'), bxKpiTx])
+				E('div', { class: 've-kpi' }, [E('div', { class: 've-kpi-lbl' }, '周期总流量'), bxKpiTotal]),
+				E('div', { class: 've-kpi' }, [E('div', { class: 've-kpi-lbl' }, '周期下行 ↓'), bxKpiRx]),
+				E('div', { class: 've-kpi' }, [E('div', { class: 've-kpi-lbl' }, '周期上行 ↑'), bxKpiTx])
 			]),
 			bxList
 		]);
-		loadBandix(this.bandixRange);
+
+		loadBandix(this.bandixRange, false);
+		if (this._bandixTimer) clearInterval(this._bandixTimer);
+		this._bandixTimer = setInterval(() => {
+			if (!this.bandixLive || this.activeTab !== 'network') return;
+			if (typeof document !== 'undefined' && document.hidden) return;
+			loadBandix(this.bandixRange, true);
+		}, 2000);
 
 		return E('div', { class: 've-wrap' }, [
 			bandixCard,
@@ -1848,7 +1997,7 @@ return view.extend({
 		const tabBtns = tabDefs.map(t => E('button', {
 			class: 've-tab' + (this.activeTab === t.id ? ' active' : ''),
 			click: () => {
-				if (t.id !== 'proxy') this.stopConnTimer();
+				if (t.id !== this.activeTab) this.stopConnTimer();
 				this.activeTab = t.id;
 				if (window.history && window.history.replaceState) {
 					window.history.replaceState(null, '', '#' + t.id);
@@ -1875,6 +2024,7 @@ return view.extend({
 					E('span', { class: 've-strip-kv' }, ['设备 ', E('strong', {}, devStrip)]),
 					E('span', { class: 've-strip-kv' }, ['温控 ', E('strong', {}, (dl.temp_c || '--') + '°C / ' + (dl.fan_rpm || '0') + ' RPM')]),
 					E('span', { class: 've-strip-kv' }, ['可用内存 ', E('strong', {}, memStrip)]),
+					E('span', { class: 've-badge info' }, (s.ve_version && s.ve_version !== VE_VERSION) ? (VE_VERSION + '/' + s.ve_version) : VE_VERSION),
 					E('span', { class: 've-badge ok' }, modeBadge),
 					E('span', { class: 've-badge ' + (dn.pw_enabled === '1' ? 'ok' : (dn.dp_running === 1 ? 'ok' : '')) },
 						dn.pw_enabled === '1' ? 'PassWall2' : (dn.dp_running === 1 ? 'Dnsproxy DoH' : '直连 DNS'))

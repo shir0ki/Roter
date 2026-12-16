@@ -1,5 +1,5 @@
 #!/bin/sh
-# rpcd backend for luci-app-vantage-easy v5.8 (OpenWrt 25.12)
+# rpcd backend for luci-app-vantage-easy v6.0 (OpenWrt 25.12)
 . /usr/share/libubox/jshn.sh
 
 NFT_L3_FILE="/etc/nftables.d/90-campus-ttl.nft"
@@ -1105,8 +1105,13 @@ bandix_usage_fn() {
 	[ "$start_s" -lt 0 ] && start_s=0
 	start_ms="${start_s}000"
 
-	rank_raw="$(curl -s --max-time 3 "http://127.0.0.1:${bport}/api/traffic/usage/ranking?start_ms=${start_ms}&end_ms=${end_ms}&network_type=wan" 2>/dev/null || echo '')"
-	dev_raw="$(curl -s --max-time 3 "http://127.0.0.1:${bport}/api/traffic/devices" 2>/dev/null || echo '')"
+	rank_raw="$(curl -s --max-time 2 "http://127.0.0.1:${bport}/api/traffic/usage/ranking?start_ms=${start_ms}&end_ms=${end_ms}&network_type=wan" 2>/dev/null || echo '')"
+	dev_raw="$(curl -s --max-time 2 "http://127.0.0.1:${bport}/api/traffic/devices" 2>/dev/null || echo '')"
+	wan_dev="$(uci -q get network.wan.device || echo eth0)"
+	[ -z "$wan_dev" ] && wan_dev="eth0"
+	wan_dev_line="$(awk -v d="${wan_dev}:" '$1==d {print $2, $10}' /proc/net/dev 2>/dev/null || echo '0 0')"
+	wan_dev_rx="$(printf '%s' "$wan_dev_line" | awk '{print $1+0}')"
+	wan_dev_tx="$(printf '%s' "$wan_dev_line" | awk '{print $2+0}')"
 
 	if [ -z "$rank_raw" ] && [ -z "$dev_raw" ]; then
 		echo '{ "ok": false, "running": false, "range": "'"$rng"'", "total_bytes": 0, "total_rx": 0, "total_tx": 0, "devices": [], "message": "未检测到本机 Bandix 接口 (127.0.0.1:'"$bport"')" }'
@@ -1114,7 +1119,7 @@ bandix_usage_fn() {
 	fi
 
 	if command -v ucode >/dev/null 2>&1; then
-		RNG="$rng" RANK_RAW="$rank_raw" DEV_RAW="$dev_raw" NF_PATH="$DEV_NAMES_FILE" ucode -e '
+		RNG="$rng" RANK_RAW="$rank_raw" DEV_RAW="$dev_raw" NF_PATH="$DEV_NAMES_FILE" NOW_MS="$end_ms" WAN_DEV_RX="$wan_dev_rx" WAN_DEV_TX="$wan_dev_tx" ucode -e '
 			import { open } from "fs";
 			let rng = getenv("RNG") || "1d";
 			let nf_path = getenv("NF_PATH") || "/etc/vantage_device_names.json";
@@ -1140,10 +1145,10 @@ bandix_usage_fn() {
 						live_by_mac[m] = {
 							ip: it.ip || it.ip4 || it.ipv4 || "",
 							host: it.hostname || it.host || it.h || "",
-							rx: int(it.wan_rx_bytes ?? it.total_rx_bytes ?? it.wr_b ?? it.rx_b ?? 0),
-							tx: int(it.wan_tx_bytes ?? it.total_tx_bytes ?? it.wt_b ?? it.tx_b ?? 0),
-							rx_rate: int(it.wan_rx_rate ?? it.total_rx_rate ?? it.wr_r ?? it.rx_r ?? 0),
-							tx_rate: int(it.wan_tx_rate ?? it.total_tx_rate ?? it.wt_r ?? it.tx_r ?? 0)
+							rx: int(it.wan_rx_bytes ?? it.wide_rx_bytes ?? it.total_rx_bytes ?? it.wr_b ?? it.rx_b ?? 0),
+							tx: int(it.wan_tx_bytes ?? it.wide_tx_bytes ?? it.total_tx_bytes ?? it.wt_b ?? it.tx_b ?? 0),
+							rx_rate: int(it.wan_rx_rate ?? it.wide_rx_rate ?? it.total_rx_rate ?? it.wr_r ?? it.rx_r ?? 0),
+							tx_rate: int(it.wan_tx_rate ?? it.wide_tx_rate ?? it.total_tx_rate ?? it.wt_r ?? it.tx_r ?? 0)
 						};
 					}
 				}
@@ -1210,10 +1215,18 @@ bandix_usage_fn() {
 				d.pct = total_bytes > 0 ? int((d.total_bytes * 1000) / total_bytes) / 10 : 0;
 			}
 
+			let live_rx_rate = 0;
+			let live_tx_rate = 0;
+			for (let m, lv in live_by_mac) { live_rx_rate += (lv.rx_rate || 0); live_tx_rate += (lv.tx_rate || 0); }
 			print(sprintf("%J", {
 				ok: true,
 				running: true,
 				range: rng,
+				ts_ms: int(getenv("NOW_MS") || "0"),
+				wan_dev_rx: int(getenv("WAN_DEV_RX") || "0"),
+				wan_dev_tx: int(getenv("WAN_DEV_TX") || "0"),
+				live_rx_rate,
+				live_tx_rate,
 				total_bytes,
 				total_rx,
 				total_tx,
@@ -1543,6 +1556,7 @@ read_overview() {
 	json_init
 
 	json_add_object "summary"
+		json_add_string "ve_version" "v6.0"
 		json_add_string "router_model" "$router_model"
 		json_add_string "router_hostname" "$router_hostname"
 		json_add_string "lan_ip" "$lan_ip"
