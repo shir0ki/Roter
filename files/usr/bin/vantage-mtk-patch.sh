@@ -70,6 +70,12 @@ function mtk_assoclist(dev) {
 			tx: mtk_rate_obj(st.tx_bitrate, tx_b, st.tx_packets ?? 0, st.tx_retries ?? 0, st.tx_failed ?? 0)
 		});
 	}
+	let mid_real = {};
+	for (let e in out) {
+		if ((e.signal < 0 || e.connected_time > 0 || (e.rx?.bytes || 0) > 0) && length(e.mac) == 17)
+			mid_real[substr(e.mac, 3, 11)] = true;
+	}
+	out = filter(out, e => !(e.signal == 0 && e.connected_time == 0 && (e.rx?.bytes || 0) == 0 && (e.tx?.bytes || 0) == 0 && length(e.mac) == 17 && mid_real[substr(e.mac, 3, 11)]));
 	return out;
 }
 `;
@@ -84,7 +90,11 @@ let f2 = "/www/luci-static/resources/view/vantage/overview.js";
 let s2 = readfile(f2 + ".orig");
 let t2 = "var callAssoc=rpc.declare({object:\x27iwinfo\x27,method:\x27assoclist\x27,params:[\x27device\x27],reject:true,filter:listField(\x27results\x27)});";
 let r2 = "var _callIwAssoc=rpc.declare({object:\x27iwinfo\x27,method:\x27assoclist\x27,params:[\x27device\x27],reject:true,filter:listField(\x27results\x27)});var _callMtkAssoc=rpc.declare({object:\x27luci.vantage\x27,method:\x27stations\x27,params:[\x27device\x27,\x27macs\x27],expect:{results:[]}});function callAssoc(dev){return _callMtkAssoc(dev,[]).then(function(r){var a=Array.isArray(r)?r:(r&&Array.isArray(r.results)?r.results:[]);return a.length?a:_callIwAssoc(dev);},function(){return _callIwAssoc(dev);});}";
-if (index(s2, t2) >= 0) writefile(f2, replace(s2, t2, r2));
+if (index(s2, t2) >= 0) s2 = replace(s2, t2, r2);
+let t2b = "var was=st.staPrev,sr=model.rates(was,staCounters,at);st.staPrev=sr.next;";
+let r2b = "var was=st.staPrev,sr=model.rates(was,staCounters,at);local.forEach(function(c){var r=sr.rates[c.mac];if(!r)return;var phy=Math.max(((c.rx&&c.rx.rate)||0)*1000,((c.tx&&c.tx.rate)||0)*1000,300e6);if(r.rx>phy*1.5||r.tx>phy*1.5)delete sr.rates[c.mac];});st.staPrev=sr.next;";
+if (index(s2, t2b) >= 0) s2 = replace(s2, t2b, r2b);
+writefile(f2, s2);
 
 // 3. model.js: MLO mid-4-byte MAC fallback for hostname/IP matching
 let f3 = "/www/luci-static/resources/vantage/model.js";
