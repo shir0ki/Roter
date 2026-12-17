@@ -20,7 +20,7 @@ const callSetDeviceRemark = rpc.declare({
 });
 const callSetCampusBypass = rpc.declare({
 	object: 'vantage.easy', method: 'set_campus_bypass',
-	params: ['bypass_ipv6', 'bypass_ntp', 'bypass_dns'],
+	params: ['bypass_ipv6', 'bypass_ntp', 'bypass_dns', 'pcdn_udp', 'pcdn_dns', 'nat4'],
 	expect: {}
 });
 const callSetPw2Policy = rpc.declare({
@@ -312,6 +312,9 @@ return view.extend({
 		if (r.cSubV6) r.cSubV6.textContent = (c.bypass_ipv6_pkts || '0') + ' 包';
 		if (r.cSubNtp) r.cSubNtp.textContent = (c.bypass_ntp_pkts || '0') + ' 包';
 		if (r.cSubDns) r.cSubDns.textContent = (c.bypass_dns_pkts || '0') + ' 包';
+		if (r.cSubPcdnUdp) r.cSubPcdnUdp.textContent = (c.pcdn_udp_pkts || '0') + ' 包已拦截';
+		if (r.cSubPcdnDns) r.cSubPcdnDns.textContent = (c.pcdn_dns === 1) ? ('已屏蔽 ' + (c.pcdn_dns_cnt || 0) + ' 域') : 'NXDOMAIN 规则';
+		if (r.cSubNat4) r.cSubNat4.textContent = (c.nat4 === 1) ? ((c.nat4_pkts || '0') + ' 包随机端口') : '当前 NAT3 默认';
 		if (r.cWdBadge) {
 			const wdOn = c.wd_enabled === 1;
 			r.cWdBadge.className = 've-badge ' + (c.wd_mode === 'missing' ? '' : (wdOn ? 'ok' : 'warn'));
@@ -382,6 +385,9 @@ return view.extend({
 		let v6On = c.bypass_ipv6 === 1;
 		let ntpOn = c.bypass_ntp === 1;
 		let dnsOn = c.bypass_dns === 1;
+		let pcdnUdpOn = c.pcdn_udp === 1;
+		let pcdnDnsOn = c.pcdn_dns === 1;
+		let nat4On = c.nat4 === 1;
 
 		const lr = this._liveRefs || (this._liveRefs = {});
 		const mkTrioChip = (title, subTxt, initOn, onChange, refKey) => {
@@ -408,6 +414,9 @@ return view.extend({
 		const chipV6 = mkTrioChip('屏蔽 IPv6 外泄', (c.bypass_ipv6_pkts || '0') + ' 包', v6On, v => { v6On = v; }, 'cSubV6');
 		const chipNtp = mkTrioChip('劫持局域网 NTP', (c.bypass_ntp_pkts || '0') + ' 包', ntpOn, v => { ntpOn = v; }, 'cSubNtp');
 		const chipDns = mkTrioChip('收敛 DNS / 禁 853', (c.bypass_dns_pkts || '0') + ' 包', dnsOn, v => { dnsOn = v; }, 'cSubDns');
+		const chipPcdnUdp = mkTrioChip('压制 PCDN 打洞', (c.pcdn_udp_pkts || '0') + ' 包已拦截', pcdnUdpOn, v => { pcdnUdpOn = v; }, 'cSubPcdnUdp');
+		const chipPcdnDns = mkTrioChip('拦截 PCDN 域名', pcdnDnsOn ? ('已屏蔽 ' + (c.pcdn_dns_cnt || 0) + ' 域') : 'NXDOMAIN 规则', pcdnDnsOn, v => { pcdnDnsOn = v; }, 'cSubPcdnDns');
+		const chipNat4 = mkTrioChip('NAT4 对称模式', nat4On ? ((c.nat4_pkts || '0') + ' 包随机端口') : '当前 NAT3 默认', nat4On, v => { nat4On = v; }, 'cSubNat4');
 
 		const uaMode = E('select', { class: 've-sel' }, [
 			E('option', { value: 'TPROXY', selected: c.ua3f_mode === 'TPROXY' ? 'selected' : null }, 'TPROXY'),
@@ -462,7 +471,14 @@ return view.extend({
 						tsOn ? '1' : '0',
 						ipidOn ? '1' : '0'
 					),
-					callSetCampusBypass(v6On ? '1' : '0', ntpOn ? '1' : '0', dnsOn ? '1' : '0')
+					callSetCampusBypass(
+						v6On ? '1' : '0',
+						ntpOn ? '1' : '0',
+						dnsOn ? '1' : '0',
+						pcdnUdpOn ? '1' : '0',
+						pcdnDnsOn ? '1' : '0',
+						nat4On ? '1' : '0'
+					)
 				]).then(([r1, r2]) => {
 					const msg = (r1 && r1.ok === false) ? r1.message : ((r2 && r2.ok === false) ? r2.message : '防共享与旁路防泄漏规则已保存');
 					ui.addNotification(null, E('p', {}, T( {}, T(msg))), (r1 && r1.ok === false) || (r2 && r2.ok === false) ? 'error' : 'info');
@@ -716,6 +732,7 @@ return view.extend({
 				E('div', { class: 've-mode-grid' }, [cardA, cardB]),
 				E('div', { class: 've-g-chip3' }, [chipTtl, chipTs, chipIpid]),
 				E('div', { class: 've-g-chip3', style: 'margin-top:8px;' }, [chipV6, chipNtp, chipDns]),
+				E('div', { class: 've-g-chip3', style: 'margin-top:8px;' }, [chipPcdnUdp, chipPcdnDns, chipNat4]),
 				ua3fBox
 			]),
 

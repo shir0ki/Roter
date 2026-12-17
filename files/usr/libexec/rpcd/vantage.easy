@@ -5,6 +5,8 @@
 NFT_L3_FILE="/etc/nftables.d/90-campus-ttl.nft"
 NFT_L3_DIS="/etc/nftables.d/90-campus-ttl.nft.disabled"
 NFT_BYPASS_FILE="/etc/nftables.d/91-campus-bypass.nft"
+NFT_PCDN_FILE="/etc/nftables.d/92-campus-pcdn.nft"
+PCDN_DOMAINS="mcdn.bilivideo.cn mcdn.bilivideo.com p2p.bilivideo.com p2p.bilivideo.cn szbdyd.com xycdn.com onethingpcs.com peiluyou.com p2p.sandai.net tw06a.sandai.net hub5btmain.sandai.net pcdn.iqiyi.com p2p.qiyi.com p2p.youku.com pcdn.youku.com pcdn.mgtv.com p2p.v.qq.com pcdn.qq.com p2p.kugou.com pcdn.kugou.com p2p.kuwo.cn pcdn.bytedance.com p2p.toutiao.com pcdn.snssdk.com pcdn.baidupcs.com p2p.baidupcs.com pcdn.aliyundrive.com"
 DEV_NAMES_FILE="/etc/vantage_device_names.json"
 WD_LOG="/tmp/campus-watchdog.log"
 CRON_FILE="/etc/crontabs/root"
@@ -222,11 +224,31 @@ read_campus_bypass_state() {
 	bypass_ipv6_pkts="0"
 	bypass_ntp_pkts="0"
 	bypass_dns_pkts="0"
+	pcdn_udp=0
+	pcdn_dns=0
+	nat4=0
+	pcdn_udp_pkts="0"
+	pcdn_dns_cnt=0
+	nat4_pkts="0"
 
 	if [ -f "$NFT_BYPASS_FILE" ]; then
 		grep -qE '^[[:space:]]*[^#].*meta nfproto ipv6.*drop' "$NFT_BYPASS_FILE" 2>/dev/null && bypass_ipv6=1
 		grep -qE '^[[:space:]]*[^#].*udp dport 123.*redirect' "$NFT_BYPASS_FILE" 2>/dev/null && bypass_ntp=1
 		grep -qE '^[[:space:]]*[^#].*(th dport 53|dport 53).*redirect' "$NFT_BYPASS_FILE" 2>/dev/null && bypass_dns=1
+	fi
+	if [ -f "$NFT_PCDN_FILE" ]; then
+		grep -qE '^[[:space:]]*[^#].*pcdn_udp_rate' "$NFT_PCDN_FILE" 2>/dev/null && pcdn_udp=1
+		grep -qE '^[[:space:]]*[^#].*masquerade random' "$NFT_PCDN_FILE" 2>/dev/null && nat4=1
+	fi
+
+	dm_addrs="$(uci -q get dhcp.@dnsmasq[0].address 2>/dev/null || echo '')"
+	if [ -n "$dm_addrs" ]; then
+		for d in $PCDN_DOMAINS; do
+			case " $dm_addrs " in
+				*" /${d}/ "*|*" /${d}/#"*) pcdn_dns_cnt=$((pcdn_dns_cnt + 1)) ;;
+			esac
+		done
+		[ "$pcdn_dns_cnt" -gt 0 ] && pcdn_dns=1
 	fi
 
 	read_nft_fw4_terse
@@ -238,10 +260,105 @@ read_campus_bypass_state() {
 		[ -n "$v6_l" ] && bypass_ipv6_pkts="$(printf '%s' "$v6_l" | sed -n 's/.*packets \([0-9][0-9]*\).*/\1/p')"
 		[ -n "$ntp_l" ] && bypass_ntp_pkts="$(printf '%s' "$ntp_l" | sed -n 's/.*packets \([0-9][0-9]*\).*/\1/p')"
 		[ -n "$dns_l" ] && bypass_dns_pkts="$(printf '%s' "$dns_l" | sed -n 's/.*packets \([0-9][0-9]*\).*/\1/p')"
+		p_rate="$(printf '%s\n' "$rs_bp" | grep -E '@pcdn_udp_rate.*drop' | sed -n 's/.*packets \([0-9][0-9]*\).*/\1/p' | head -n 1)"
+		p_bw="$(printf '%s\n' "$rs_bp" | grep -E '@pcdn_udp_bw.*drop' | sed -n 's/.*packets \([0-9][0-9]*\).*/\1/p' | head -n 1)"
+		pcdn_udp_pkts="$(( ${p_rate:-0} + ${p_bw:-0} ))"
+		nat4_l="$(printf '%s\n' "$rs_bp" | grep -E 'masquerade random' | grep -E 'packets [0-9]+' | head -n 1)"
+		[ -n "$nat4_l" ] && nat4_pkts="$(printf '%s' "$nat4_l" | sed -n 's/.*packets \([0-9][0-9]*\).*/\1/p')"
 		[ -z "$bypass_ipv6_pkts" ] && bypass_ipv6_pkts="0"
 		[ -z "$bypass_ntp_pkts" ] && bypass_ntp_pkts="0"
 		[ -z "$bypass_dns_pkts" ] && bypass_dns_pkts="0"
+		[ -z "$nat4_pkts" ] && nat4_pkts="0"
 	fi
+}
+
+write_campus_pcdn_rules() {
+	want_pcdn_udp="$1"
+	want_pcdn_dns="$2"
+	want_nat4="$3"
+
+	mkdir -p /etc/nftables.d 2>/dev/null || true
+	[ -f "$NFT_PCDN_FILE" ] && cp -f "$NFT_PCDN_FILE" "${NFT_PCDN_FILE}.bak" 2>/dev/null || true
+
+	if [ "$want_pcdn_udp" != "1" ] && [ "$want_nat4" != "1" ]; then
+		rm -f "$NFT_PCDN_FILE"
+	else
+		{
+			echo "# Auto-managed by vantage.easy (PCDN guard & NAT4)"
+			if [ "$want_pcdn_udp" = "1" ]; then
+				cat << 'EOF'
+set pcdn_udp_rate {
+	type ipv4_addr
+	size 4096
+	flags dynamic,timeout
+	timeout 30s
+}
+set pcdn_udp_bw {
+	type ipv4_addr
+	size 4096
+	flags dynamic,timeout
+	timeout 30s
+}
+chain campus_pcdn_fwd {
+	type filter hook forward priority filter; policy accept;
+	iifname "br-lan" oifname "eth0" meta l4proto udp ct state new th dport != { 53, 123, 443 } add @pcdn_udp_rate { ip saddr limit rate over 5/second burst 15 packets } counter drop
+	iifname "br-lan" oifname "eth0" meta l4proto udp th dport != { 53, 123, 443 } add @pcdn_udp_bw { ip saddr limit rate over 250 kbytes/second burst 512 kbytes } counter drop
+}
+EOF
+			fi
+			if [ "$want_nat4" = "1" ]; then
+				cat << 'EOF'
+chain campus_nat4 {
+	type nat hook postrouting priority srcnat - 1; policy accept;
+	oifname "eth0" meta nfproto ipv4 counter masquerade random
+}
+EOF
+			fi
+		} > "$NFT_PCDN_FILE"
+	fi
+
+	if command -v fw4 >/dev/null 2>&1; then
+		if ! fw4 check >/dev/null 2>&1; then
+			if [ -f "${NFT_PCDN_FILE}.bak" ]; then
+				cp -f "${NFT_PCDN_FILE}.bak" "$NFT_PCDN_FILE" 2>/dev/null || true
+			else
+				rm -f "$NFT_PCDN_FILE" 2>/dev/null || true
+			fi
+			rm -f "${NFT_PCDN_FILE}.bak" 2>/dev/null || true
+			return 1
+		fi
+	fi
+	rm -f "${NFT_PCDN_FILE}.bak" 2>/dev/null || true
+
+	if [ "$want_nat4" = "1" ]; then
+		uci -q set firewall.@defaults[0].fullcone='0' || true
+		uci -q commit firewall || true
+	fi
+	if [ -f "$NFT_PCDN_FILE" ] && [ -f /etc/sysupgrade.conf ]; then
+		grep -qxF "$NFT_PCDN_FILE" /etc/sysupgrade.conf 2>/dev/null || echo "$NFT_PCDN_FILE" >> /etc/sysupgrade.conf
+	fi
+
+	# Sync PCDN domain blocklist cleanly in dnsmasq
+	old_dm_addrs="$(uci -q get dhcp.@dnsmasq[0].address 2>/dev/null || echo '')"
+	had_pcdn_dns=0
+	for d in $PCDN_DOMAINS; do
+		case " $old_dm_addrs " in *" /${d}/ "*) had_pcdn_dns=1; break ;; esac
+	done
+	if [ "$want_pcdn_dns" = "1" ]; then
+		for d in $PCDN_DOMAINS; do
+			uci -q del_list "dhcp.@dnsmasq[0].address=/${d}/" >/dev/null 2>&1 || true
+			uci -q add_list "dhcp.@dnsmasq[0].address=/${d}/" >/dev/null 2>&1 || true
+		done
+		uci -q commit dhcp || true
+		/etc/init.d/dnsmasq reload >/dev/null 2>&1 &
+	elif [ "$had_pcdn_dns" = "1" ]; then
+		for d in $PCDN_DOMAINS; do
+			uci -q del_list "dhcp.@dnsmasq[0].address=/${d}/" >/dev/null 2>&1 || true
+		done
+		uci -q commit dhcp || true
+		/etc/init.d/dnsmasq reload >/dev/null 2>&1 &
+	fi
+	return 0
 }
 
 write_campus_bypass_rules() {
@@ -1609,6 +1726,12 @@ read_overview() {
 		json_add_string "bypass_ipv6_pkts" "$bypass_ipv6_pkts"
 		json_add_string "bypass_ntp_pkts" "$bypass_ntp_pkts"
 		json_add_string "bypass_dns_pkts" "$bypass_dns_pkts"
+		json_add_int "pcdn_udp" "$pcdn_udp"
+		json_add_int "pcdn_dns" "$pcdn_dns"
+		json_add_int "nat4" "$nat4"
+		json_add_string "pcdn_udp_pkts" "$pcdn_udp_pkts"
+		json_add_int "pcdn_dns_cnt" "$pcdn_dns_cnt"
+		json_add_string "nat4_pkts" "$nat4_pkts"
 		json_add_string "wd_mode" "$wd_mode"
 		json_add_int "wd_enabled" "$wd_enabled"
 		json_add_int "wd_running" "$wd_running"
@@ -1723,7 +1846,7 @@ case "$1" in
 		"mode": "default", "node": "default", "tcp_on": "1", "udp_on": "1", "temp_min": "0"
 	},
 	"set_device_remark": { "mac": "", "remark": "" },
-	"set_campus_bypass": { "bypass_ipv6": "0", "bypass_ntp": "0", "bypass_dns": "0" },
+	"set_campus_bypass": { "bypass_ipv6": "0", "bypass_ntp": "0", "bypass_dns": "0", "pcdn_udp": "0", "pcdn_dns": "0", "nat4": "0" },
 	"set_pw2_policy": { "policy": "blacklist" },
 	"pw2_check_net": {},
 	"pw2_guard_status": {},
@@ -2177,14 +2300,27 @@ EOF
 				fi
 				;;
 			set_campus_bypass)
+				read_campus_bypass_state
+				cur_pcdn_udp="$pcdn_udp"
+				cur_pcdn_dns="$pcdn_dns"
+				cur_nat4="$nat4"
+				pcdn_udp=""
+				pcdn_dns=""
+				nat4=""
 				json_get_var bypass_ipv6 bypass_ipv6
 				json_get_var bypass_ntp bypass_ntp
 				json_get_var bypass_dns bypass_dns
-				if write_campus_bypass_rules "${bypass_ipv6:-0}" "${bypass_ntp:-0}" "${bypass_dns:-0}"; then
+				json_get_var pcdn_udp pcdn_udp
+				json_get_var pcdn_dns pcdn_dns
+				json_get_var nat4 nat4
+				[ -z "$pcdn_udp" ] && pcdn_udp="$cur_pcdn_udp"
+				[ -z "$pcdn_dns" ] && pcdn_dns="$cur_pcdn_dns"
+				[ -z "$nat4" ] && nat4="$cur_nat4"
+				if write_campus_bypass_rules "${bypass_ipv6:-0}" "${bypass_ntp:-0}" "${bypass_dns:-0}" && write_campus_pcdn_rules "${pcdn_udp:-0}" "${pcdn_dns:-0}" "${nat4:-0}"; then
 					/etc/init.d/firewall reload >/dev/null 2>&1 &
-					echo '{ "ok": true, "message": "校园网旁路防泄漏规则（IPv6 / NTP / DNS）已生效" }'
+					echo '{ "ok": true, "message": "旁路防泄漏与 PCDN / NAT4 防护规则已生效" }'
 				else
-					echo '{ "ok": false, "message": "nftables 语法校验失败，已自动回滚旁路规则" }'
+					echo '{ "ok": false, "message": "nftables 语法校验失败，已自动回滚规则" }'
 				fi
 				;;
 			set_pw2_shunt)
@@ -2423,6 +2559,10 @@ EOF
 				fi
 				[ -n "$fullcone" ] && uci set firewall.@defaults[0].fullcone="$fullcone"
 				uci commit firewall
+				if [ "$fullcone" = "1" ] && [ -f "$NFT_PCDN_FILE" ] && grep -qE 'masquerade random' "$NFT_PCDN_FILE" 2>/dev/null; then
+					read_campus_bypass_state
+					write_campus_pcdn_rules "$pcdn_udp" "$pcdn_dns" "0" >/dev/null 2>&1 || true
+				fi
 				[ -x /etc/init.d/mtkhnat ] && /etc/init.d/mtkhnat restart >/dev/null 2>&1 &
 				/etc/init.d/firewall reload >/dev/null 2>&1 &
 				echo '{ "ok": true, "message": "MTK HNAT (持久化) 与 FullCone 已更新" }'
