@@ -415,7 +415,7 @@ return view.extend({
 		const chipNtp = mkTrioChip('劫持局域网 NTP', (c.bypass_ntp_pkts || '0') + ' 包', ntpOn, v => { ntpOn = v; }, 'cSubNtp');
 		const chipDns = mkTrioChip('收敛 DNS / 禁 853', (c.bypass_dns_pkts || '0') + ' 包', dnsOn, v => { dnsOn = v; }, 'cSubDns');
 		const chipPcdnUdp = mkTrioChip('压制 PCDN 打洞', (c.pcdn_udp_pkts || '0') + ' 包已拦截', pcdnUdpOn, v => { pcdnUdpOn = v; }, 'cSubPcdnUdp');
-		const chipPcdnDns = mkTrioChip('拦截 PCDN 域名', pcdnDnsOn ? ('已屏蔽 ' + (c.pcdn_dns_cnt || 0) + ' 域') : 'NXDOMAIN 规则', pcdnDnsOn, v => { pcdnDnsOn = v; }, 'cSubPcdnDns');
+		const chipPcdnDns = mkTrioChip('拦截 PCDN / 探针域', pcdnDnsOn ? ('已屏蔽 ' + (c.pcdn_dns_cnt || 0) + ' 域') : 'NXDOMAIN 规则', pcdnDnsOn, v => { pcdnDnsOn = v; }, 'cSubPcdnDns');
 		const chipNat4 = mkTrioChip('NAT4 对称模式', nat4On ? ((c.nat4_pkts || '0') + ' 包随机端口') : '当前 NAT3 默认', nat4On, v => { nat4On = v; }, 'cSubNat4');
 
 		const uaMode = E('select', { class: 've-sel' }, [

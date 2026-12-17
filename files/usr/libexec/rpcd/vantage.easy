@@ -6,7 +6,7 @@ NFT_L3_FILE="/etc/nftables.d/90-campus-ttl.nft"
 NFT_L3_DIS="/etc/nftables.d/90-campus-ttl.nft.disabled"
 NFT_BYPASS_FILE="/etc/nftables.d/91-campus-bypass.nft"
 NFT_PCDN_FILE="/etc/nftables.d/92-campus-pcdn.nft"
-PCDN_DOMAINS="mcdn.bilivideo.cn mcdn.bilivideo.com p2p.bilivideo.com p2p.bilivideo.cn szbdyd.com xycdn.com onethingpcs.com peiluyou.com p2p.sandai.net tw06a.sandai.net hub5btmain.sandai.net pcdn.iqiyi.com p2p.qiyi.com p2p.youku.com pcdn.youku.com pcdn.mgtv.com p2p.v.qq.com pcdn.qq.com p2p.kugou.com pcdn.kugou.com p2p.kuwo.cn pcdn.bytedance.com p2p.toutiao.com pcdn.snssdk.com pcdn.baidupcs.com p2p.baidupcs.com pcdn.aliyundrive.com"
+PCDN_DOMAINS="mcdn.bilivideo.cn mcdn.bilivideo.com p2p.bilivideo.com p2p.bilivideo.cn boss.hdslb.com data.bilibili.com szbdyd.com xycdn.com onethingpcs.com peiluyou.com p2p.sandai.net tw06a.sandai.net hub5btmain.sandai.net pcdn.iqiyi.com p2p.qiyi.com cupid.iqiyi.com p2p.youku.com pcdn.youku.com pcdn.mgtv.com p2p.v.qq.com pcdn.qq.com p2p.qq.com p2p.douyu.com pcdn.douyu.com p2p.huya.com pcdn.huya.com p2p.kugou.com pcdn.kugou.com log.web.kugou.com p2p.kuwo.cn pcdn.kuwo.cn p2p.music.163.com pcdn.music.163.com nstool.netease.com nstool.laiqukankan.com pcdn.bytedance.com p2p.toutiao.com pcdn.snssdk.com p2p.snssdk.com p2p.kuaishou.com pcdn.kuaishou.com p2p.yximgs.com pcdn.yximgs.com pcdn.baidupcs.com p2p.baidupcs.com pcdn.aliyundrive.com pcdn.xiaohongshu.com"
 DEV_NAMES_FILE="/etc/vantage_device_names.json"
 WD_LOG="/tmp/campus-watchdog.log"
 CRON_FILE="/etc/crontabs/root"
@@ -262,7 +262,8 @@ read_campus_bypass_state() {
 		[ -n "$dns_l" ] && bypass_dns_pkts="$(printf '%s' "$dns_l" | sed -n 's/.*packets \([0-9][0-9]*\).*/\1/p')"
 		p_rate="$(printf '%s\n' "$rs_bp" | grep -E '@pcdn_udp_rate.*drop' | sed -n 's/.*packets \([0-9][0-9]*\).*/\1/p' | head -n 1)"
 		p_bw="$(printf '%s\n' "$rs_bp" | grep -E '@pcdn_udp_bw.*drop' | sed -n 's/.*packets \([0-9][0-9]*\).*/\1/p' | head -n 1)"
-		pcdn_udp_pkts="$(( ${p_rate:-0} + ${p_bw:-0} ))"
+		p_ip="$(printf '%s\n' "$rs_bp" | grep -E '@pcdn_bad_ips.*drop' | awk '{for(i=1;i<=NF;i++) if($i=="packets"){s+=$(i+1)}} END{print s+0}')"
+		pcdn_udp_pkts="$(( ${p_rate:-0} + ${p_bw:-0} + ${p_ip:-0} ))"
 		nat4_l="$(printf '%s\n' "$rs_bp" | grep -E 'masquerade random' | grep -E 'packets [0-9]+' | head -n 1)"
 		[ -n "$nat4_l" ] && nat4_pkts="$(printf '%s' "$nat4_l" | sed -n 's/.*packets \([0-9][0-9]*\).*/\1/p')"
 		[ -z "$bypass_ipv6_pkts" ] && bypass_ipv6_pkts="0"
@@ -299,10 +300,19 @@ set pcdn_udp_bw {
 	flags dynamic,timeout
 	timeout 30s
 }
+set pcdn_bad_ips {
+	type ipv4_addr
+	elements = { 110.43.121.3 }
+}
 chain campus_pcdn_fwd {
 	type filter hook forward priority filter; policy accept;
-	iifname "br-lan" oifname "eth0" meta l4proto udp ct state new th dport != { 53, 123, 443 } add @pcdn_udp_rate { ip saddr limit rate over 5/second burst 15 packets } counter drop
-	iifname "br-lan" oifname "eth0" meta l4proto udp th dport != { 53, 123, 443 } add @pcdn_udp_bw { ip saddr limit rate over 250 kbytes/second burst 512 kbytes } counter drop
+	iifname "br-lan" oifname "eth0" ip daddr @pcdn_bad_ips counter drop
+	iifname "br-lan" oifname "eth0" meta l4proto udp ct state new th dport != { 53, 123, 443 } add @pcdn_udp_rate { ip saddr limit rate over 3/second burst 10 packets } counter drop
+	iifname "br-lan" oifname "eth0" meta l4proto udp th dport != { 53, 123, 443 } add @pcdn_udp_bw { ip saddr limit rate over 100 kbytes/second burst 256 kbytes } counter drop
+}
+chain campus_pcdn_out {
+	type filter hook output priority filter; policy accept;
+	oifname "eth0" ip daddr @pcdn_bad_ips counter drop
 }
 EOF
 			fi
