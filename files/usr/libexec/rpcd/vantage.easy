@@ -396,25 +396,26 @@ read_wan_runtime() {
 	wan_gw=""
 	wan_up=0
 	wan_uptime=0
-	if command -v ubus >/dev/null 2>&1; then
-		wjson="$(ubus call network.interface.wan status 2>/dev/null || echo '{}')"
-		if command -v ucode >/dev/null 2>&1; then
-			eval "$(WJSON="$wjson" ucode -e '
-				try {
-					let d = json(getenv("WJSON"));
-					let ip = d?.["ipv4-address"]?.[0]?.address || "--";
-					let up = d?.up ? 1 : 0;
-					let ut = d?.uptime || 0;
-					let gw = "";
-					if (type(d?.route) == "array") {
-						for (let r in d.route) {
-							if (r.target == "0.0.0.0" && r.nexthop) { gw = r.nexthop; break; }
-						}
+	sys_uptime="$(awk '{printf "%d", $1}' /proc/uptime 2>/dev/null || echo 0)"
+	[ -z "$sys_uptime" ] && sys_uptime=0
+	wjson="$(ubus call network.interface.wan status 2>/dev/null || true)"
+	[ -z "$wjson" ] || [ "$wjson" = "{}" ] && wjson="$(ifstatus wan 2>/dev/null || echo '{}')"
+	if command -v ucode >/dev/null 2>&1; then
+		eval "$(WJSON="$wjson" ucode -e '
+			try {
+				let d = json(getenv("WJSON"));
+				let ip = d?.["ipv4-address"]?.[0]?.address || "--";
+				let up = d?.up ? 1 : 0;
+				let ut = int(d?.uptime || 0);
+				let gw = "";
+				if (type(d?.route) == "array") {
+					for (let r in d.route) {
+						if (r.target == "0.0.0.0" && r.nexthop) { gw = r.nexthop; break; }
 					}
-					ip = replace(ip, /[^0-9a-fA-F.:-]/g, ""); gw = replace(gw, /[^0-9a-fA-F.:-]/g, ""); printf("wan_ip=%s\nwan_gw=%s\nwan_up=%d\nwan_uptime=%d\n", ip, gw, up, ut);
-				} catch (e) {}
-			' 2>/dev/null)"
-		fi
+				}
+				ip = replace(ip, /[^0-9a-fA-F.:-]/g, ""); gw = replace(gw, /[^0-9a-fA-F.:-]/g, ""); printf("wan_ip=%s\nwan_gw=%s\nwan_up=%d\nwan_uptime=%d\n", ip, gw, up, ut);
+			} catch (e) {}
+		' 2>/dev/null)"
 	fi
 	if [ -z "$wan_gw" ]; then
 		wan_gw="$(ip -4 route show default 2>/dev/null | awk '/default/ {print $3; exit}')"
@@ -1580,6 +1581,7 @@ read_overview() {
 		json_add_string "wan_gw" "$wan_gw"
 		json_add_int "wan_up" "$wan_up"
 		json_add_int "wan_uptime" "$wan_uptime"
+		json_add_int "sys_uptime" "${sys_uptime:-0}"
 		json_add_int "active_clients" "$active_clients"
 		json_add_int "online_clients" "$online_clients"
 		json_add_int "dhcp_clients" "$dhcp_clients"

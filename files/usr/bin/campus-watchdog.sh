@@ -1,8 +1,22 @@
 #!/bin/sh
-# Campus network blackhole detector & auto-healer (curfew & portal aware)
+# Campus network blackhole detector & auto-healer (curfew, portal & conntrack-cleanup aware)
 LOG="/tmp/campus-watchdog.log"
 STATE="/tmp/campus-watchdog.state"
 COOLDOWN=300
+
+fmt_dur() {
+	local s="${1:-0}"
+	local h=$((s / 3600))
+	local m=$(((s % 3600) / 60))
+	local r=$((s % 60))
+	if [ "$h" -gt 0 ]; then
+		printf '%d小时%d分' "$h" "$m"
+	elif [ "$m" -gt 0 ]; then
+		printf '%d分%d秒' "$m" "$r"
+	else
+		printf '%d秒' "$r"
+	fi
+}
 
 log_msg() {
 	local ts
@@ -14,16 +28,17 @@ log_msg() {
 	fi
 }
 
+# Keep UA3F HTTP-only kernel bypass rule alive (only 80/8080/8081/8888/49155 go through UA3F)
+if nft list chain inet UA3F PREROUTING >/dev/null 2>&1; then
+	nft list chain inet UA3F PREROUTING | grep -q "80, 8080, 8081" || nft insert rule inet UA3F PREROUTING tcp dport != { 80, 8080, 8081, 8888, 49155 } counter return >/dev/null 2>&1
+	nft list chain inet UA3F OUTPUT | grep -q "80, 8080, 8081" || nft insert rule inet UA3F OUTPUT tcp dport != { 80, 8080, 8081, 8888, 49155 } counter return >/dev/null 2>&1
+fi
+
 fails=0
 last_reconn=0
 curfew=0
 [ -f "$STATE" ] && . "$STATE"
 now="$(date +%s)"
-
-if nft list chain inet UA3F PREROUTING >/dev/null 2>&1; then
-	nft list chain inet UA3F PREROUTING | grep -q "80, 8080" || nft insert rule inet UA3F PREROUTING tcp dport != { 80, 8080, 49155 } counter return >/dev/null 2>&1
-	nft list chain inet UA3F OUTPUT | grep -q "80, 8080" || nft insert rule inet UA3F OUTPUT tcp dport != { 80, 8080, 49155 } counter return >/dev/null 2>&1
-fi
 
 wan_json="$(ubus call network.interface.wan status 2>/dev/null || echo '')"
 echo "$wan_json" | grep -q '"up": true' || exit 0
@@ -39,16 +54,15 @@ ping -c 1 -W 2 "$wan_gw" >/dev/null 2>&1 || exit 0
 c204="$(curl -s -o /dev/null -w '%{http_code}' --max-time 4 http://connect.rom.miui.com/generate_204 2>/dev/null)"
 if [ "$c204" = "204" ]; then
 	if [ "$fails" -gt 0 ] || [ "$curfew" = "1" ]; then
-		log_msg "OK: internet online (ip=$wan_ip uptime=${wan_up}s, woke_from_curfew=$curfew)"
+		log_msg "网络恢复：上网已恢复正常（IP=${wan_ip}，已在线 $(fmt_dur "$wan_up")，夜间恢复=${curfew}）"
 	fi
 	printf 'fails=0\nlast_reconn=%s\ncurfew=0\n' "$last_reconn" > "$STATE"
 	exit 0
 fi
 
-# Portal redirect (302/200) means auth page or curfew notice, NOT a blackhole
 if [ "$c204" = "302" ] || [ "$c204" = "200" ] || [ "$c204" = "301" ]; then
 	if [ "$fails" -gt 0 ]; then
-		log_msg "INFO: captive portal detected (http=$c204, ip=$wan_ip), skipping ifup wan"
+		log_msg "认证提示：检测到校园网认证页 (HTTP=${c204}，IP=${wan_ip})，跳过重连"
 	fi
 	printf 'fails=0\nlast_reconn=%s\ncurfew=%s\n' "$last_reconn" "$curfew" > "$STATE"
 	exit 0
@@ -57,41 +71,44 @@ fi
 cbaidu="$(curl -s -o /dev/null -w '%{http_code}' --max-time 4 https://www.baidu.com 2>/dev/null)"
 if [ "$cbaidu" = "200" ]; then
 	if [ "$fails" -gt 0 ] || [ "$curfew" = "1" ]; then
-		log_msg "OK: baidu=200 online (ip=$wan_ip uptime=${wan_up}s)"
+		log_msg "网络恢复：百度可达 (HTTP=200，IP=${wan_ip}，已在线 $(fmt_dur "$wan_up"))"
 	fi
 	printf 'fails=0\nlast_reconn=%s\ncurfew=0\n' "$last_reconn" > "$STATE"
 	exit 0
 fi
 
-# If already in curfew sleep mode, wait silently until campus restores network
 if [ "$curfew" = "1" ]; then
 	exit 0
 fi
 
 fails=$((fails + 1))
 clients="$(wc -l < /tmp/dhcp.leases 2>/dev/null | tr -d ' ')"
-log_msg "WARN: blackhole check failed ($fails/2) ip=$wan_ip gw=$wan_gw uptime=${wan_up}s miui=$c204 baidu=$cbaidu clients=$clients"
+log_msg "疑似断网 (${fails}/2)：网关 ${wan_gw} 可通但外网丢包（IP=${wan_ip}，已在线 $(fmt_dur "$wan_up")，小米204=${c204:-000}，百度=${cbaidu:-000}，在线租约=${clients}）"
 
 if [ "$fails" -ge 2 ]; then
 	since=$((now - last_reconn))
 	if [ "$since" -lt "$COOLDOWN" ]; then
-		log_msg "SKIP: cooldown active (${since}s < ${COOLDOWN}s)"
+		log_msg "冷却跳过：距上次重连仅 ${since}秒 (< ${COOLDOWN}秒)，暂不重复重连"
 		printf 'fails=%s\nlast_reconn=%s\ncurfew=0\n' "$fails" "$last_reconn" > "$STATE"
 		exit 0
 	fi
-	log_msg "ACTION: confirmed drop on $wan_ip after ${wan_up}s, executing ifup wan..."
+	log_msg "ACTION: 确认上游黑洞断网（旧 IP=${wan_ip}，持续在线 $(fmt_dur "$wan_up")），正在重连 WAN 并清理旧连接..."
 	ifup wan >/dev/null 2>&1
 	sleep 5
+	if command -v conntrack >/dev/null 2>&1 && [ -n "$wan_ip" ]; then
+		conntrack -D -q "$wan_ip" >/dev/null 2>&1 || true
+		conntrack -D -s "$wan_ip" >/dev/null 2>&1 || true
+	fi
 	new_ip="$(ubus call network.interface.wan status 2>/dev/null | awk -F'"' '/"address":/ {print $4; exit}')"
 	new_204="$(curl -s -o /dev/null -w '%{http_code}' --max-time 4 http://connect.rom.miui.com/generate_204 2>/dev/null)"
 	if [ "$new_204" = "204" ]; then
-		log_msg "RECOVERED: blackhole healed old_ip=$wan_ip -> new_ip=${new_ip:-none} miui=204"
+		log_msg "重连成功：IP ${wan_ip} -> ${new_ip:-未知}（已清理旧 NAT 残留，小米204=204）"
 		printf 'fails=0\nlast_reconn=%s\ncurfew=0\n' "$now" > "$STATE"
 	elif [ "$new_204" = "302" ] || [ "$new_204" = "200" ] || [ "$new_204" = "301" ]; then
-		log_msg "INFO: new_ip=${new_ip:-none} returned portal http=$new_204, waiting"
+		log_msg "认证提示：新 IP ${new_ip:-未知} 弹出认证页 (HTTP=${new_204})，等待认证放行"
 		printf 'fails=0\nlast_reconn=%s\ncurfew=0\n' "$now" > "$STATE"
 	else
-		log_msg "CURFEW: new_ip=${new_ip:-none} still offline (miui=$new_204), entering curfew sleep until network returns"
+		log_msg "夜间断网：新 IP ${new_ip:-未知} 仍无外网 (小米204=${new_204:-000})，进入静默等待直至恢复"
 		printf 'fails=0\nlast_reconn=%s\ncurfew=1\n' "$now" > "$STATE"
 	fi
 else

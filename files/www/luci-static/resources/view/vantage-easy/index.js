@@ -102,13 +102,17 @@ function clearEl(el) {
 	while (el.firstChild) el.removeChild(el.firstChild);
 }
 
-function fmtUptime(sec) {
+function fmtUptime(sec, isUp) {
 	const s = parseInt(sec, 10) || 0;
-	if (s <= 0) return '离线';
+	if (s <= 0) return isUp ? '刚刚上线' : '离线';
 	const d = Math.floor(s / 86400);
 	const h = Math.floor((s % 86400) / 3600);
 	const m = Math.floor((s % 3600) / 60);
-	return (d > 0 ? d + '天' : '') + h + '小时' + m + '分';
+	const r = s % 60;
+	if (d > 0) return d + '天' + h + '小时' + m + '分';
+	if (h > 0) return h + '小时' + m + '分';
+	if (m > 0) return m + '分' + r + '秒';
+	return r + '秒';
 }
 
 function fmtBytes(b) {
@@ -282,7 +286,7 @@ return view.extend({
 		const dl = d.daily || {};
 
 		if (r.wanIp) r.wanIp.textContent = s.wan_ip || '--';
-		if (r.wanUptime) r.wanUptime.textContent = fmtUptime(s.wan_uptime);
+		if (r.wanUptime) r.wanUptime.textContent = fmtUptime(s.wan_uptime, s.wan_up === 1);
 		if (r.devStrip) r.devStrip.textContent = '活跃 ' + (s.active_clients || 0) + ' / 在线 ' + (s.online_clients || 0) + ' (租约 ' + (s.dhcp_clients || 0) + ')';
 		if (r.tempFan) r.tempFan.textContent = (dl.temp_c || '--') + '°C / ' + (dl.fan_rpm || '0') + ' RPM';
 		if (r.memStrip) r.memStrip.textContent = (s.mem_total_mb > 0) ? (s.mem_avail_mb + '/' + s.mem_total_mb + ' MB') : '--';
@@ -301,7 +305,7 @@ return view.extend({
 		}
 		if (r.cTtlTotal) r.cTtlTotal.textContent = String((Number(c.ttl_in_pkts) || 0) + (Number(c.ttl_out_pkts) || 0)) + ' 包';
 		if (r.cHnatVal) r.cHnatVal.textContent = hnatOn ? '已开启' : '已关闭';
-		if (r.cWanUpVal) r.cWanUpVal.textContent = fmtUptime(s.wan_uptime);
+		if (r.cWanUpVal) r.cWanUpVal.textContent = fmtUptime(s.wan_uptime, s.wan_up === 1);
 		if (r.cSubTtl) r.cSubTtl.textContent = '入 ' + (c.ttl_in_pkts || '0') + ' / 出 ' + (c.ttl_out_pkts || '0');
 		if (r.cSubTs) r.cSubTs.textContent = (c.tcpts_pkts || '0') + ' 包';
 		if (r.cSubIpid) r.cSubIpid.textContent = (c.ipid_pkts || '0') + ' 包';
@@ -316,6 +320,7 @@ return view.extend({
 		if (r.cWanIpSub) r.cWanIpSub.textContent = s.wan_ip || '--';
 
 		// Tab 2 in-place live updates
+		if (r.pSysUpSub) r.pSysUpSub.textContent = (s.lan_ip || '--') + ' · 已运行 ' + fmtUptime(s.sys_uptime || s.wan_uptime, true);
 		if (r.pDevCntBadge) r.pDevCntBadge.textContent = (s.active_clients || 0) + ' / ' + (s.online_clients || 0) + ' 台';
 		if (Array.isArray(r.pTempBadges)) {
 			const nowSec = Math.floor(Date.now() / 1000);
@@ -658,7 +663,7 @@ return view.extend({
 		const cStatusBadge = E('span', { class: 've-badge ' + (hnatOn ? 'err' : 'ok') }, hnatOn ? '异常' : '正常');
 		const cTtlTotal = E('div', { class: 've-kpi-val' }, String(ttlTotal) + ' 包');
 		const cHnatVal = E('div', { class: 've-kpi-val' }, hnatOn ? '已开启' : '已关闭');
-		const cWanUpVal = E('div', { class: 've-kpi-val' }, fmtUptime(s.wan_uptime));
+		const cWanUpVal = E('div', { class: 've-kpi-val' }, fmtUptime(s.wan_uptime, s.wan_up === 1));
 		const cWdBadge = E('span', { class: 've-badge ' + wdBadgeCls }, wdBadgeTxt);
 		const cWanIpSub = E('span', { class: 've-sub ve-mono' }, T(s.wan_ip || '--'));
 		lr.cStatusBadge = cStatusBadge;
@@ -829,7 +834,7 @@ return view.extend({
 					E('div', {}, [
 						E('div', { class: 've-sub', style: 'margin-top:0;' }, '本机路由'),
 						E('div', { class: 've-node-title' }, s.router_model || s.router_hostname || 'OpenWrt Router'),
-						E('div', { class: 've-node-sub' }, (s.lan_ip || '--') + ' · 已运行 ' + fmtUptime(s.wan_uptime))
+						(lr.pSysUpSub = E('div', { class: 've-node-sub' }, (s.lan_ip || '--') + ' · 已运行 ' + fmtUptime(s.sys_uptime || s.wan_uptime, true)))
 					])
 				]),
 
@@ -2055,7 +2060,7 @@ return view.extend({
 		const modeBadge = c.campus_mode === 'ua3f' ? '内核 + UA3F' : '原生内核';
 
 		const wanIpEl = E('strong', {}, T(s.wan_ip || '--'));
-		const wanUpEl = E('strong', {}, fmtUptime(s.wan_uptime));
+		const wanUpEl = E('strong', {}, fmtUptime(s.wan_uptime, s.wan_up === 1));
 		const devStripEl = E('strong', {}, devStrip);
 		const tempFanEl = E('strong', {}, (dl.temp_c || '--') + '°C / ' + (dl.fan_rpm || '0') + ' RPM');
 		const memStripEl = E('strong', {}, memStrip);
