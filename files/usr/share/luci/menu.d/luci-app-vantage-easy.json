@@ -1,6 +1,6 @@
 {
   "admin/vantage-easy": {
-    "title": "\u8def\u7531\u63a7\u5236\u53f0",
+    "title": "Vantage Easy",
     "order": 15,
     "action": {
       "type": "view",
