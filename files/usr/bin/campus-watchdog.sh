@@ -1,8 +1,14 @@
 #!/bin/sh
 # Campus network blackhole detector & auto-healer (curfew, portal & conntrack-cleanup aware)
 LOG="/tmp/campus-watchdog.log"
+PERSIST_LOG="/etc/log_archive/campus-watchdog.log"
 STATE="/tmp/campus-watchdog.state"
 COOLDOWN=300
+
+if [ ! -f "$LOG" ] && [ -f "$PERSIST_LOG" ]; then
+	mkdir -p /tmp 2>/dev/null || true
+	tail -n 2000 "$PERSIST_LOG" > "$LOG" 2>/dev/null || true
+fi
 
 fmt_dur() {
 	local s="${1:-0}"
@@ -23,8 +29,13 @@ log_msg() {
 	ts="$(date '+%Y-%m-%d %H:%M:%S')"
 	echo "[$ts] $1" >> "$LOG"
 	logger -t campus-watchdog "$1"
-	if [ -f "$LOG" ] && [ "$(wc -l < "$LOG" 2>/dev/null || echo 0)" -gt 220 ]; then
-		tail -n 200 "$LOG" > "${LOG}.tmp" && mv "${LOG}.tmp" "$LOG"
+	if [ -f "$LOG" ] && [ "$(wc -l < "$LOG" 2>/dev/null || echo 0)" -gt 2200 ]; then
+		tail -n 2000 "$LOG" > "${LOG}.tmp" && mv "${LOG}.tmp" "$LOG"
+	fi
+	mkdir -p /etc/log_archive 2>/dev/null || true
+	echo "[$ts] $1" >> "$PERSIST_LOG" 2>/dev/null || true
+	if [ -f "$PERSIST_LOG" ] && [ "$(wc -l < "$PERSIST_LOG" 2>/dev/null || echo 0)" -gt 2200 ]; then
+		tail -n 2000 "$PERSIST_LOG" > "${PERSIST_LOG}.tmp" && mv "${PERSIST_LOG}.tmp" "$PERSIST_LOG"
 	fi
 }
 
