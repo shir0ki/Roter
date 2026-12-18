@@ -262,8 +262,11 @@ read_campus_bypass_state() {
 		[ -n "$dns_l" ] && bypass_dns_pkts="$(printf '%s' "$dns_l" | sed -n 's/.*packets \([0-9][0-9]*\).*/\1/p')"
 		p_rate="$(printf '%s\n' "$rs_bp" | grep -E '@pcdn_udp_rate.*drop' | sed -n 's/.*packets \([0-9][0-9]*\).*/\1/p' | head -n 1)"
 		p_bw="$(printf '%s\n' "$rs_bp" | grep -E '@pcdn_udp_bw.*drop' | sed -n 's/.*packets \([0-9][0-9]*\).*/\1/p' | head -n 1)"
+		p_tcp="$(printf '%s\n' "$rs_bp" | grep -E '@pcdn_tcp_rate.*drop' | sed -n 's/.*packets \([0-9][0-9]*\).*/\1/p' | head -n 1)"
+		p_7680="$(printf '%s\n' "$rs_bp" | grep -E 'dport 7680.*drop' | sed -n 's/.*packets \([0-9][0-9]*\).*/\1/p' | head -n 1)"
+		p_bh="$(printf '%s\n' "$rs_bp" | grep -E '@pcdn_blackhole_v4' | awk '{for(i=1;i<=NF;i++) if($i=="packets"){s+=$(i+1)}} END{print s+0}')"
 		p_ip="$(printf '%s\n' "$rs_bp" | grep -E '@pcdn_bad_ips.*drop' | awk '{for(i=1;i<=NF;i++) if($i=="packets"){s+=$(i+1)}} END{print s+0}')"
-		pcdn_udp_pkts="$(( ${p_rate:-0} + ${p_bw:-0} + ${p_ip:-0} ))"
+		pcdn_udp_pkts="$(( ${p_rate:-0} + ${p_bw:-0} + ${p_tcp:-0} + ${p_7680:-0} + ${p_bh:-0} + ${p_ip:-0} ))"
 		nat4_l="$(printf '%s\n' "$rs_bp" | grep -E 'masquerade random' | grep -E 'packets [0-9]+' | head -n 1)"
 		[ -n "$nat4_l" ] && nat4_pkts="$(printf '%s' "$nat4_l" | sed -n 's/.*packets \([0-9][0-9]*\).*/\1/p')"
 		[ -z "$bypass_ipv6_pkts" ] && bypass_ipv6_pkts="0"
@@ -300,13 +303,29 @@ set pcdn_udp_bw {
 	flags dynamic,timeout
 	timeout 30s
 }
+set pcdn_tcp_rate {
+	type ipv4_addr
+	size 4096
+	flags dynamic,timeout
+	timeout 30s
+}
 set pcdn_bad_ips {
 	type ipv4_addr
 	elements = { 110.43.121.3 }
 }
+set pcdn_blackhole_v4 {
+	type ipv4_addr
+	flags interval
+	auto-merge
+	elements = { 69.171.224.0/19, 91.108.56.0/22, 108.177.0.0/17, 142.250.0.0/15, 149.154.160.0/20, 157.240.0.0/16, 172.217.0.0/16, 192.178.0.0/15, 216.58.192.0/19 }
+}
 chain campus_pcdn_fwd {
 	type filter hook forward priority filter; policy accept;
 	iifname "br-lan" oifname "eth0" ip daddr @pcdn_bad_ips counter drop
+	iifname "br-lan" oifname "eth0" ip daddr @pcdn_blackhole_v4 meta l4proto tcp counter reject with tcp reset
+	iifname "br-lan" oifname "eth0" ip daddr @pcdn_blackhole_v4 counter drop
+	iifname "br-lan" oifname "eth0" tcp dport 7680 counter drop
+	iifname "br-lan" oifname "eth0" tcp flags syn / syn,rst ct state new add @pcdn_tcp_rate { ip saddr limit rate over 25/second burst 60 packets } counter drop
 	iifname "br-lan" oifname "eth0" meta l4proto udp ct state new th dport != { 53, 123, 443 } add @pcdn_udp_rate { ip saddr limit rate over 3/second burst 10 packets } counter drop
 	iifname "br-lan" oifname "eth0" meta l4proto udp th dport != { 53, 123, 443 } add @pcdn_udp_bw { ip saddr limit rate over 100 kbytes/second burst 256 kbytes } counter drop
 }

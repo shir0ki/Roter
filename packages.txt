@@ -19,6 +19,10 @@ xray-core
 v2ray-geoip
 v2ray-geosite
 
+# Zapret2 分片所需内核队列模块
+kmod-nfnetlink-queue
+kmod-nft-queue
+
 # Vantage 主题与仪表盘（含中文）
 luci-theme-vantage
 luci-i18n-vantage-theme-zh-cn
