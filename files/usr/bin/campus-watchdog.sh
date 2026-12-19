@@ -40,11 +40,38 @@ log_msg() {
 }
 
 # Keep UA3F HTTP-only kernel bypass rule alive (only 80/8080/8081/8888/49155 go through UA3F, and br-lan2 stays strictly direct out vwan0)
-if nft list chain inet UA3F PREROUTING >/dev/null 2>&1; then
-	nft list chain inet UA3F PREROUTING | grep -q 'iifname "br-lan2"' || nft insert rule inet UA3F PREROUTING iifname "br-lan2" counter return >/dev/null 2>&1
-	nft list chain inet UA3F PREROUTING | grep -q "80, 8080, 8081" || nft insert rule inet UA3F PREROUTING tcp dport != { 80, 8080, 8081, 8888, 49155 } counter return >/dev/null 2>&1
-	nft list chain inet UA3F OUTPUT | grep -q "80, 8080, 8081" || nft insert rule inet UA3F OUTPUT tcp dport != { 80, 8080, 8081, 8888, 49155 } counter return >/dev/null 2>&1
+UA3F_RULES="$(nft list table inet UA3F 2>/dev/null)"
+if [ -n "$UA3F_RULES" ]; then
+	UA3F_PRE="$(printf '%s\n' "$UA3F_RULES" | awk '/chain PREROUTING/{f=1;next} /chain /{f=0} f')"
+	UA3F_OUT="$(printf '%s\n' "$UA3F_RULES" | awk '/chain OUTPUT/{f=1;next} /chain /{f=0} f')"
+	printf '%s' "$UA3F_PRE" | grep -q 'iifname "br-lan2"' || nft insert rule inet UA3F PREROUTING iifname "br-lan2" counter return >/dev/null 2>&1
+	printf '%s' "$UA3F_PRE" | grep -q "80, 8080, 8081" || nft insert rule inet UA3F PREROUTING tcp dport != { 80, 8080, 8081, 8888, 49155 } counter return >/dev/null 2>&1
+	printf '%s' "$UA3F_OUT" | grep -q "80, 8080, 8081" || nft insert rule inet UA3F OUTPUT tcp dport != { 80, 8080, 8081, 8888, 49155 } counter return >/dev/null 2>&1
 fi
+
+# WAN2 (vwan0) health: log-only, never auto-reconnects
+wan2_check() {
+	local w2 w2ip w2gw w2dev code prev f=/tmp/campus-watchdog.wan2
+	w2="$(ubus call network.interface.wan2 status 2>/dev/null || echo '')"
+	echo "$w2" | grep -q '"up": true' || return 0
+	w2ip="$(printf '%s\n' "$w2" | awk -F'"' '/"address":/ {print $4; exit}')"
+	w2gw="$(printf '%s\n' "$w2" | awk -F'"' '/"nexthop":/ {print $4; exit}')"
+	w2dev="$(printf '%s\n' "$w2" | awk -F'"' '/"l3_device":/ {print $4; exit}')"
+	[ -n "$w2gw" ] && [ -n "$w2dev" ] || return 0
+	code="$(curl -s -o /dev/null -w '%{http_code}' --interface "$w2dev" --max-time 4 http://connect.rom.miui.com/generate_204 2>/dev/null)"
+	prev="$(cat "$f" 2>/dev/null || echo 0)"
+	if [ "$code" = "204" ]; then
+		[ "$prev" -ge 2 ] 2>/dev/null && log_msg "WAN2 恢复正常（IP=${w2ip}，出口 ${w2dev}）"
+		echo 0 > "$f"
+	elif [ "$code" = "302" ] || [ "$code" = "200" ] || [ "$code" = "301" ]; then
+		echo 0 > "$f"
+	else
+		prev=$((prev + 1))
+		echo "$prev" > "$f"
+		[ "$prev" -eq 2 ] && log_msg "WAN2 疑似断网（仅记录，不自动重连）：IP=${w2ip}，出口 ${w2dev}，小米204=${code:-000}"
+	fi
+}
+wan2_check
 
 fails=0
 last_reconn=0
@@ -57,13 +84,15 @@ echo "$wan_json" | grep -q '"up": true' || exit 0
 
 wan_ip="$(printf '%s\n' "$wan_json" | awk -F'"' '/"address":/ {print $4; exit}')"
 wan_gw="$(printf '%s\n' "$wan_json" | awk -F'"' '/"nexthop":/ {print $4; exit}')"
+wan_dev="$(printf '%s\n' "$wan_json" | awk -F'"' '/"l3_device":/ {print $4; exit}')"
+[ -z "$wan_dev" ] && wan_dev="eth0"
 wan_up="$(printf '%s\n' "$wan_json" | sed -n 's/.*"uptime":[[:space:]]*\([0-9][0-9]*\).*/\1/p' | head -n 1)"
 [ -z "$wan_gw" ] && exit 0
 [ "${wan_up:-0}" -lt 60 ] 2>/dev/null && exit 0
 
-ping -c 1 -W 2 "$wan_gw" >/dev/null 2>&1 || exit 0
+ping -c 1 -W 2 -I "$wan_dev" "$wan_gw" >/dev/null 2>&1 || exit 0
 
-c204="$(curl -s -o /dev/null -w '%{http_code}' --max-time 4 http://connect.rom.miui.com/generate_204 2>/dev/null)"
+c204="$(curl -s -o /dev/null -w '%{http_code}' --interface "$wan_dev" --max-time 4 http://connect.rom.miui.com/generate_204 2>/dev/null)"
 if [ "$c204" = "204" ]; then
 	if [ "$fails" -gt 0 ] || [ "$curfew" = "1" ]; then
 		log_msg "网络恢复：上网已恢复正常（IP=${wan_ip}，已在线 $(fmt_dur "$wan_up")，夜间恢复=${curfew}）"
@@ -80,7 +109,7 @@ if [ "$c204" = "302" ] || [ "$c204" = "200" ] || [ "$c204" = "301" ]; then
 	exit 0
 fi
 
-cbaidu="$(curl -s -o /dev/null -w '%{http_code}' --max-time 4 https://www.baidu.com 2>/dev/null)"
+cbaidu="$(curl -s -o /dev/null -w '%{http_code}' --interface "$wan_dev" --max-time 4 https://www.baidu.com 2>/dev/null)"
 if [ "$cbaidu" = "200" ]; then
 	if [ "$fails" -gt 0 ] || [ "$curfew" = "1" ]; then
 		log_msg "网络恢复：百度可达 (HTTP=200，IP=${wan_ip}，已在线 $(fmt_dur "$wan_up"))"
@@ -112,7 +141,7 @@ if [ "$fails" -ge 2 ]; then
 		conntrack -D -s "$wan_ip" >/dev/null 2>&1 || true
 	fi
 	new_ip="$(ubus call network.interface.wan status 2>/dev/null | awk -F'"' '/"address":/ {print $4; exit}')"
-	new_204="$(curl -s -o /dev/null -w '%{http_code}' --max-time 4 http://connect.rom.miui.com/generate_204 2>/dev/null)"
+	new_204="$(curl -s -o /dev/null -w '%{http_code}' --interface "$wan_dev" --max-time 4 http://connect.rom.miui.com/generate_204 2>/dev/null)"
 	if [ "$new_204" = "204" ]; then
 		log_msg "重连成功：IP ${wan_ip} -> ${new_ip:-未知}（已清理旧 NAT 残留，小米204=204）"
 		printf 'fails=0\nlast_reconn=%s\ncurfew=0\n' "$now" > "$STATE"

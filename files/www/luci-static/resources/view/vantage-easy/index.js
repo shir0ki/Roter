@@ -1906,11 +1906,11 @@ return view.extend({
 		const w5Ch = E('input', { class: 've-inp', value: d.w5_channel || 'auto', placeholder: 'auto / 36 / 44 / 149' });
 		const hasW5b = d.w5b_exists === '1';
 		const w5bDis = E('select', { class: 've-sel' }, [
-			E('option', { value: '0', selected: d.w5b_disabled !== '1' ? 'selected' : null }, '5G 副 开启'),
-			E('option', { value: '1', selected: d.w5b_disabled === '1' ? 'selected' : null }, '5G 副 关闭')
+			E('option', { value: '0', selected: d.w5b_disabled !== '1' ? 'selected' : null }, '9网段 Wi-Fi 开启'),
+			E('option', { value: '1', selected: d.w5b_disabled === '1' ? 'selected' : null }, '9网段 Wi-Fi 关闭')
 		]);
-		const w5bSsid = E('input', { class: 've-inp', value: d.w5b_ssid || '', placeholder: '5G 副 SSID (vwan_MT7993_1_2)', autocomplete: 'off' });
-		const w5bKeyF = makePassField(d.w5b_key, '5G 副 密码');
+		const w5bSsid = E('input', { class: 've-inp', value: d.w5b_ssid || '', placeholder: '9网段 SSID（当前 2.4G）', autocomplete: 'off' });
+		const w5bKeyF = makePassField(d.w5b_key, '9网段 密码');
 
 		const quick24Btn = E('button', {
 			class: 'btn cbi-button ' + (is24On ? '' : 'cbi-button-apply'),
@@ -2023,9 +2023,9 @@ return view.extend({
 					E('div', { class: 've-row' }, [E('div', { class: 've-lbl' }, '5G SSID'), w5Ssid]),
 					E('div', { class: 've-row' }, [E('div', { class: 've-lbl' }, '5G 密码'), w5KeyF.wrap]),
 					E('div', { class: 've-row' }, [E('div', { class: 've-lbl' }, '5G 信道'), w5Ch]),
-					hasW5b ? E('div', { class: 've-row' }, [E('div', { class: 've-lbl' }, '5G 副开关'), w5bDis]) : '',
-					hasW5b ? E('div', { class: 've-row' }, [E('div', { class: 've-lbl' }, '5G 副 SSID'), w5bSsid]) : '',
-					hasW5b ? E('div', { class: 've-row' }, [E('div', { class: 've-lbl' }, '5G 副密码'), w5bKeyF.wrap]) : '',
+					hasW5b ? E('div', { class: 've-row' }, [E('div', { class: 've-lbl' }, '9网段 Wi-Fi 开关'), w5bDis]) : '',
+					hasW5b ? E('div', { class: 've-row' }, [E('div', { class: 've-lbl' }, '9网段 SSID（2.4G）'), w5bSsid]) : '',
+					hasW5b ? E('div', { class: 've-row' }, [E('div', { class: 've-lbl' }, '9网段 密码'), w5bKeyF.wrap]) : '',
 					E('div', { class: 've-actions' }, [saveWifiBtn])
 				]),
 
