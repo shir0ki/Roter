@@ -50,6 +50,7 @@ const callHealth = rpc.declare({ object: 'vantage.easy', method: 'campus_health'
 const callCampusP0fProbe = rpc.declare({ object: 'vantage.easy', method: 'campus_p0f_probe', params: ['duration', 'iface'], expect: {} });
 const callBandixUsage = rpc.declare({ object: 'vantage.easy', method: 'bandix_usage', params: ['range'], expect: {} });
 const callWanReconnect = rpc.declare({ object: 'vantage.easy', method: 'wan_reconnect', params: ['iface'], expect: {} });
+const callSetCampusEnv = rpc.declare({ object: 'vantage.easy', method: 'set_campus_env', params: ['enabled'], expect: {} });
 const callSetCampus = rpc.declare({
 	object: 'vantage.easy', method: 'set_campus',
 	params: ['campus_mode', 'ua3f_mode', 'ua3f_ua', 'ua3f_bypass443', 'nft_ttl', 'nft_tcpts', 'nft_ipid'],
@@ -2026,6 +2027,25 @@ return view.extend({
 					hasW5b ? E('div', { class: 've-row' }, [E('div', { class: 've-lbl' }, '9网段 Wi-Fi 开关'), w5bDis]) : '',
 					hasW5b ? E('div', { class: 've-row' }, [E('div', { class: 've-lbl' }, '9网段 SSID（2.4G）'), w5bSsid]) : '',
 					hasW5b ? E('div', { class: 've-row' }, [E('div', { class: 've-lbl' }, '9网段 密码'), w5bKeyF.wrap]) : '',
+					E('div', { class: 've-big-toggle' }, [
+						E('div', {}, [
+							E('strong', {}, '校园网模式'),
+							E('div', { class: 've-sub' }, ((data && data.campus && data.campus.campus_enabled === 0) ? '已关闭（家用直连，已隐藏校园网防检测面板）' : '已开启（含防检测、UA3F、看门狗与防泄漏）'))
+						]),
+						(() => {
+							const isCampusOn = !(data && data.campus && data.campus.campus_enabled === 0);
+							const btn = E('button', {
+								class: 'btn cbi-button ' + (isCampusOn ? 'cbi-button-negative' : 'cbi-button-apply'),
+								click: () => {
+									btn.disabled = true;
+									return callSetCampusEnv(isCampusOn ? '0' : '1')
+										.then(r => { ui.addNotification(null, E('p', {}, T((r && r.message) || '已切换')), 'info'); return refresh(); })
+										.finally(() => { btn.disabled = false; });
+								}
+							}, isCampusOn ? '关闭校园网模式' : '开启校园网模式');
+							return btn;
+						})()
+					]),
 					E('div', { class: 've-actions' }, [saveWifiBtn])
 				]),
 
@@ -2079,12 +2099,13 @@ return view.extend({
 			this.buildContent(res[0] || {}, container);
 		});
 
-		const tabDefs = [
-			{ id: 'campus', label: '校园网防检测' },
-			{ id: 'proxy', label: '代理与分流' },
-			{ id: 'network', label: '网络与 DNS' },
-			{ id: 'hardware', label: '硬件与运维' }
-		];
+		const campusEnvOn = c.campus_enabled !== 0;
+		if (!campusEnvOn && this.activeTab === 'campus') this.activeTab = 'proxy';
+		const tabDefs = [];
+		if (campusEnvOn) tabDefs.push({ id: 'campus', label: '校园网防检测' });
+		tabDefs.push({ id: 'proxy', label: '代理与分流' });
+		tabDefs.push({ id: 'network', label: '网络与 DNS' });
+		tabDefs.push({ id: 'hardware', label: '硬件与运维' });
 
 		const tabBtns = tabDefs.map(t => E('button', {
 			class: 've-tab' + (this.activeTab === t.id ? ' active' : ''),
@@ -2106,7 +2127,7 @@ return view.extend({
 
 		const devStrip = '活跃 ' + (s.active_clients || 0) + ' / 在线 ' + (s.online_clients || 0) + ' (租约 ' + (s.dhcp_clients || 0) + ')';
 		const memStrip = (s.mem_total_mb > 0) ? (s.mem_avail_mb + '/' + s.mem_total_mb + ' MB') : '--';
-		const modeBadge = c.campus_mode === 'ua3f' ? '内核 + UA3F' : '原生内核';
+		const modeBadge = campusEnvOn ? (c.campus_mode === 'ua3f' ? '内核 + UA3F' : '原生内核') : '家用模式';
 
 		const wanIpEl = E('strong', {}, T(s.wan_ip || '--'));
 		const wan2IpEl = E('strong', {}, T(s.wan2_ip || '--'));

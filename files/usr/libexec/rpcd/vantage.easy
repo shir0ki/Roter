@@ -1703,6 +1703,8 @@ read_overview() {
 	ua_run=0
 	pidof ua3f >/dev/null 2>&1 && ua_run=1
 
+	campus_env_enabled="$(uci -q get vantage.campus.enabled 2>/dev/null || echo 1)"
+	[ -z "$campus_env_enabled" ] && campus_env_enabled="1"
 	campus_mode="kernel"
 	if [ "$ua_en" = "1" ] || [ "$ua_run" = "1" ]; then
 		campus_mode="ua3f"
@@ -1818,6 +1820,7 @@ read_overview() {
 	json_close_object
 
 	json_add_object "campus"
+		json_add_int "campus_enabled" "$campus_env_enabled"
 		json_add_string "campus_mode" "$campus_mode"
 		json_add_string "ua3f_enabled" "$ua_en"
 		json_add_int "ua3f_running" "$ua_run"
@@ -1974,6 +1977,7 @@ case "$1" in
 	"campus_p0f_probe": { "duration": "10", "iface": "eth0" },
 	"bandix_usage": { "range": "1d" },
 	"wan_reconnect": { "iface": "wan" },
+	"set_campus_env": { "enabled": "1" },
 	"set_campus": {
 		"campus_mode": "kernel",
 		"ua3f_mode": "TPROXY",
@@ -2590,6 +2594,34 @@ EOF
 				sleep 1
 				ifup "$target_if" >/dev/null 2>&1 </dev/null &
 				echo '{ "ok": true, "message": "已下发 ifup '"$target_if"' 重连换 IP，约 3–5 秒自动获取新地址" }'
+				;;
+			set_campus_env)
+				json_get_var enabled enabled
+				[ "$enabled" = "0" ] && en_val="0" || en_val="1"
+				touch /etc/config/vantage 2>/dev/null || true
+				uci -q set vantage.campus=campus || true
+				uci -q set "vantage.campus.enabled=${en_val}" || true
+				uci -q commit vantage || true
+				if [ "$en_val" = "0" ]; then
+					if [ -f /etc/config/ua3f ]; then
+						ua_sec="$(get_ua3f_sec)"
+						uci -q set "ua3f.${ua_sec}.enabled=0" || true
+						uci -q set "ua3f.enabled.enabled=0" || true
+						uci -q commit ua3f || true
+						/etc/init.d/ua3f stop >/dev/null 2>&1 &
+					fi
+					write_nft_l3_rules 0 0 0 >/dev/null 2>&1 || true
+					write_campus_bypass_rules 0 0 0 >/dev/null 2>&1 || true
+					write_campus_pcdn_rules 0 0 0 >/dev/null 2>&1 || true
+					/etc/init.d/firewall reload >/dev/null 2>&1 &
+					echo '{ "ok": true, "enabled": 0, "message": "已关闭校园网模式：已停用 UA3F、TTL/时间戳/IPID 改写、旁路拦截与看门狗，校园网面板已隐藏" }'
+				else
+					write_nft_l3_rules 1 1 1 >/dev/null 2>&1 || true
+					write_campus_bypass_rules 1 1 1 >/dev/null 2>&1 || true
+					write_campus_pcdn_rules 1 1 1 >/dev/null 2>&1 || true
+					/etc/init.d/firewall reload >/dev/null 2>&1 &
+					echo '{ "ok": true, "enabled": 1, "message": "已开启校园网模式：已恢复内核 L3 防检测、旁路拦截、PCDN 规则与看门狗" }'
+				fi
 				;;
 			set_campus)
 				json_get_var campus_mode campus_mode

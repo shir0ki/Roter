@@ -1,5 +1,6 @@
 #!/bin/sh
 # Campus network blackhole detector & auto-healer (curfew, portal & conntrack-cleanup aware)
+[ "$(uci -q get vantage.campus.enabled 2>/dev/null || echo 1)" = "0" ] && exit 0
 LOG="/tmp/campus-watchdog.log"
 PERSIST_LOG="/etc/log_archive/campus-watchdog.log"
 STATE="/tmp/campus-watchdog.state"
