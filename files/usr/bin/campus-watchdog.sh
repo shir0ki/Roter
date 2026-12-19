@@ -39,8 +39,9 @@ log_msg() {
 	fi
 }
 
-# Keep UA3F HTTP-only kernel bypass rule alive (only 80/8080/8081/8888/49155 go through UA3F)
+# Keep UA3F HTTP-only kernel bypass rule alive (only 80/8080/8081/8888/49155 go through UA3F, and br-lan2 stays strictly direct out vwan0)
 if nft list chain inet UA3F PREROUTING >/dev/null 2>&1; then
+	nft list chain inet UA3F PREROUTING | grep -q 'iifname "br-lan2"' || nft insert rule inet UA3F PREROUTING iifname "br-lan2" counter return >/dev/null 2>&1
 	nft list chain inet UA3F PREROUTING | grep -q "80, 8080, 8081" || nft insert rule inet UA3F PREROUTING tcp dport != { 80, 8080, 8081, 8888, 49155 } counter return >/dev/null 2>&1
 	nft list chain inet UA3F OUTPUT | grep -q "80, 8080, 8081" || nft insert rule inet UA3F OUTPUT tcp dport != { 80, 8080, 8081, 8888, 49155 } counter return >/dev/null 2>&1
 fi

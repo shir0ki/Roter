@@ -141,14 +141,14 @@ write_nft_l3_rules() {
 			cat > "$NFT_L3_FILE" << 'NFTEOF'
 chain campus_l3_in {
 	type filter hook prerouting priority mangle; policy accept;
-	iifname "eth0" ip ttl 1 counter ip ttl set 64
+	iifname { "eth0", "vwan0" } ip ttl 1 counter ip ttl set 64
 }
 
 chain campus_l3_out {
 	type filter hook postrouting priority mangle; policy accept;
-	oifname "eth0" counter ip ttl set 64
-	oifname "eth0" tcp flags syn / syn,rst counter reset tcp option timestamp
-	oifname "eth0" ip frag-off & 0x4000 != 0 counter ip id set 0
+	oifname { "eth0", "vwan0" } counter ip ttl set 64
+	oifname { "eth0", "vwan0" } tcp flags syn / syn,rst counter reset tcp option timestamp
+	oifname { "eth0", "vwan0" } ip frag-off & 0x4000 != 0 counter ip id set 0
 }
 NFTEOF
 		fi
@@ -187,7 +187,7 @@ NFTEOF
 			{ lines[NR] = $0; if ($0 ~ /^[[:space:]]*\}[[:space:]]*$/) last_b = NR }
 			END {
 				for (i = 1; i <= NR; i++) {
-					if (i == last_b) print "\toifname \"eth0\" tcp flags syn / syn,rst counter reset tcp option timestamp"
+					if (i == last_b) print "\toifname { \"eth0\", \"vwan0\" } tcp flags syn / syn,rst counter reset tcp option timestamp"
 					print lines[i]
 				}
 			}
@@ -198,7 +198,7 @@ NFTEOF
 			{ lines[NR] = $0; if ($0 ~ /^[[:space:]]*\}[[:space:]]*$/) last_b = NR }
 			END {
 				for (i = 1; i <= NR; i++) {
-					if (i == last_b) print "\toifname \"eth0\" ip frag-off & 0x4000 != 0 counter ip id set 0"
+					if (i == last_b) print "\toifname { \"eth0\", \"vwan0\" } ip frag-off & 0x4000 != 0 counter ip id set 0"
 					print lines[i]
 				}
 			}
@@ -321,17 +321,17 @@ set pcdn_blackhole_v4 {
 }
 chain campus_pcdn_fwd {
 	type filter hook forward priority filter; policy accept;
-	iifname "br-lan" oifname "eth0" ip daddr @pcdn_bad_ips counter drop
-	iifname "br-lan" oifname "eth0" ip daddr @pcdn_blackhole_v4 meta l4proto tcp counter reject with tcp reset
-	iifname "br-lan" oifname "eth0" ip daddr @pcdn_blackhole_v4 counter drop
-	iifname "br-lan" oifname "eth0" tcp dport 7680 counter drop
-	iifname "br-lan" oifname "eth0" tcp flags syn / syn,rst ct state new add @pcdn_tcp_rate { ip saddr limit rate over 25/second burst 60 packets } counter drop
-	iifname "br-lan" oifname "eth0" meta l4proto udp ct state new th dport != { 53, 123, 443 } add @pcdn_udp_rate { ip saddr limit rate over 3/second burst 10 packets } counter drop
-	iifname "br-lan" oifname "eth0" meta l4proto udp th dport != { 53, 123, 443 } add @pcdn_udp_bw { ip saddr limit rate over 100 kbytes/second burst 256 kbytes } counter drop
+	iifname { "br-lan", "br-lan2" } oifname { "eth0", "vwan0" } ip daddr @pcdn_bad_ips counter drop
+	iifname { "br-lan", "br-lan2" } oifname { "eth0", "vwan0" } ip daddr @pcdn_blackhole_v4 meta l4proto tcp counter reject with tcp reset
+	iifname { "br-lan", "br-lan2" } oifname { "eth0", "vwan0" } ip daddr @pcdn_blackhole_v4 counter drop
+	iifname { "br-lan", "br-lan2" } oifname { "eth0", "vwan0" } tcp dport 7680 counter drop
+	iifname { "br-lan", "br-lan2" } oifname { "eth0", "vwan0" } tcp flags syn / syn,rst ct state new add @pcdn_tcp_rate { ip saddr limit rate over 25/second burst 60 packets } counter drop
+	iifname { "br-lan", "br-lan2" } oifname { "eth0", "vwan0" } meta l4proto udp ct state new th dport != { 53, 123, 443 } add @pcdn_udp_rate { ip saddr limit rate over 3/second burst 10 packets } counter drop
+	iifname { "br-lan", "br-lan2" } oifname { "eth0", "vwan0" } meta l4proto udp th dport != { 53, 123, 443 } add @pcdn_udp_bw { ip saddr limit rate over 100 kbytes/second burst 256 kbytes } counter drop
 }
 chain campus_pcdn_out {
 	type filter hook output priority filter; policy accept;
-	oifname "eth0" ip daddr @pcdn_bad_ips counter drop
+	oifname { "eth0", "vwan0" } ip daddr @pcdn_bad_ips counter drop
 }
 EOF
 			fi
@@ -339,7 +339,7 @@ EOF
 				cat << 'EOF'
 chain campus_nat4 {
 	type nat hook postrouting priority srcnat - 1; policy accept;
-	oifname "eth0" meta nfproto ipv4 counter masquerade random
+	oifname { "eth0", "vwan0" } meta nfproto ipv4 counter masquerade random
 }
 EOF
 			fi
@@ -406,15 +406,15 @@ write_campus_bypass_rules() {
 			if [ "$want_v6" = "1" ] || [ "$want_dns" = "1" ]; then
 				echo "chain campus_bypass_fwd {"
 				echo "	type filter hook forward priority filter; policy accept;"
-				[ "$want_v6" = "1" ] && echo '	oifname "eth0" meta nfproto ipv6 counter drop'
-				[ "$want_dns" = "1" ] && echo '	oifname "eth0" tcp dport 853 counter drop'
+				[ "$want_v6" = "1" ] && echo '	oifname { "eth0", "vwan0" } meta nfproto ipv6 counter drop'
+				[ "$want_dns" = "1" ] && echo '	oifname { "eth0", "vwan0" } tcp dport 853 counter drop'
 				echo "}"
 			fi
 			if [ "$want_ntp" = "1" ] || [ "$want_dns" = "1" ]; then
 				echo "chain campus_bypass_dstnat {"
 				echo "	type nat hook prerouting priority dstnat; policy accept;"
-				[ "$want_ntp" = "1" ] && echo '	iifname "br-lan" udp dport 123 counter redirect to :123'
-				[ "$want_dns" = "1" ] && echo '	iifname "br-lan" meta l4proto { tcp, udp } th dport 53 counter redirect to :53'
+				[ "$want_ntp" = "1" ] && echo '	iifname { "br-lan", "br-lan2" } udp dport 123 counter redirect to :123'
+				[ "$want_dns" = "1" ] && echo '	iifname { "br-lan", "br-lan2" } meta l4proto { tcp, udp } th dport 53 counter redirect to :53'
 				echo "}"
 			fi
 		} > "$NFT_BYPASS_FILE"
