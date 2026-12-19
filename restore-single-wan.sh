@@ -28,14 +28,11 @@ echo "[4/7] dhcp: remove lan2 pool"
 del dhcp.lan2
 uci commit dhcp
 
-echo "[5/7] wifi: drop 2nd SSID, restore original 2.4G (off) / 5G (WPA2/WPA3)"
+echo "[5/7] wifi: drop 2nd SSID, restore original 2.4G (off); 5G keeps current WPA2 (psk2)"
 del wireless.vwan_MT7993_1_2
 uci -q set wireless.MT7993_1_1.disabled='1'
 uci -q set wireless.MT7993_1_1.htmode='EHT40'
 uci -q set wireless.default_MT7993_1_1.disabled='1'
-uci -q set wireless.default_MT7993_1_2.encryption='sae-mixed'
-del wireless.default_MT7993_1_2.ieee80211w
-del wireless.default_MT7993_1_2.okc
 uci commit wireless
 
 echo "[6/7] passwall2: remove lan2_proxy ACL and Xray mark rule helpers"

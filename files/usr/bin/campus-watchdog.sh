@@ -40,39 +40,15 @@ log_msg() {
 	fi
 }
 
-# Keep UA3F HTTP-only kernel bypass rule alive (only 80/8080/8081/8888/49155 go through UA3F, and br-lan2 stays strictly direct out vwan0)
+# Keep UA3F HTTP-only kernel bypass rule alive (only 80/8080/8081/8888/49155 go through UA3F)
 UA3F_RULES="$(nft list table inet UA3F 2>/dev/null)"
 if [ -n "$UA3F_RULES" ]; then
 	UA3F_PRE="$(printf '%s\n' "$UA3F_RULES" | awk '/chain PREROUTING/{f=1;next} /chain /{f=0} f')"
 	UA3F_OUT="$(printf '%s\n' "$UA3F_RULES" | awk '/chain OUTPUT/{f=1;next} /chain /{f=0} f')"
-	printf '%s' "$UA3F_PRE" | grep -q 'iifname "br-lan2"' || nft insert rule inet UA3F PREROUTING iifname "br-lan2" counter return >/dev/null 2>&1
 	printf '%s' "$UA3F_PRE" | grep -q "80, 8080, 8081" || nft insert rule inet UA3F PREROUTING tcp dport != { 80, 8080, 8081, 8888, 49155 } counter return >/dev/null 2>&1
 	printf '%s' "$UA3F_OUT" | grep -q "80, 8080, 8081" || nft insert rule inet UA3F OUTPUT tcp dport != { 80, 8080, 8081, 8888, 49155 } counter return >/dev/null 2>&1
 fi
 
-# WAN2 (vwan0) health: log-only, never auto-reconnects
-wan2_check() {
-	local w2 w2ip w2gw w2dev code prev f=/tmp/campus-watchdog.wan2
-	w2="$(ubus call network.interface.wan2 status 2>/dev/null || echo '')"
-	echo "$w2" | grep -q '"up": true' || return 0
-	w2ip="$(printf '%s\n' "$w2" | awk -F'"' '/"address":/ {print $4; exit}')"
-	w2gw="$(printf '%s\n' "$w2" | awk -F'"' '/"nexthop":/ {print $4; exit}')"
-	w2dev="$(printf '%s\n' "$w2" | awk -F'"' '/"l3_device":/ {print $4; exit}')"
-	[ -n "$w2gw" ] && [ -n "$w2dev" ] || return 0
-	code="$(curl -s -o /dev/null -w '%{http_code}' --interface "$w2dev" --max-time 4 http://connect.rom.miui.com/generate_204 2>/dev/null)"
-	prev="$(cat "$f" 2>/dev/null || echo 0)"
-	if [ "$code" = "204" ]; then
-		[ "$prev" -ge 2 ] 2>/dev/null && log_msg "WAN2 恢复正常（IP=${w2ip}，出口 ${w2dev}）"
-		echo 0 > "$f"
-	elif [ "$code" = "302" ] || [ "$code" = "200" ] || [ "$code" = "301" ]; then
-		echo 0 > "$f"
-	else
-		prev=$((prev + 1))
-		echo "$prev" > "$f"
-		[ "$prev" -eq 2 ] && log_msg "WAN2 疑似断网（仅记录，不自动重连）：IP=${w2ip}，出口 ${w2dev}，小米204=${code:-000}"
-	fi
-}
-wan2_check
 
 fails=0
 last_reconn=0
