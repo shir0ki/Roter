@@ -3,7 +3,7 @@
 'require rpc';
 'require ui';
 
-const VE_VERSION = 'v6.4';
+const VE_VERSION = 'v6.5';
 
 const callOverview = rpc.declare({ object: 'vantage.easy', method: 'overview', expect: {} });
 const callPw2Panel = rpc.declare({ object: 'vantage.easy', method: 'pw2_panel', expect: {} });
@@ -47,9 +47,9 @@ const callSetPw2Shunt = rpc.declare({
 });
 const callSetPw2Log = rpc.declare({ object: 'vantage.easy', method: 'set_pw2_log', params: ['enabled'], expect: {} });
 const callHealth = rpc.declare({ object: 'vantage.easy', method: 'campus_health', expect: {} });
-const callCampusP0fProbe = rpc.declare({ object: 'vantage.easy', method: 'campus_p0f_probe', params: ['duration'], expect: {} });
+const callCampusP0fProbe = rpc.declare({ object: 'vantage.easy', method: 'campus_p0f_probe', params: ['duration', 'iface'], expect: {} });
 const callBandixUsage = rpc.declare({ object: 'vantage.easy', method: 'bandix_usage', params: ['range'], expect: {} });
-const callWanReconnect = rpc.declare({ object: 'vantage.easy', method: 'wan_reconnect', expect: {} });
+const callWanReconnect = rpc.declare({ object: 'vantage.easy', method: 'wan_reconnect', params: ['iface'], expect: {} });
 const callSetCampus = rpc.declare({
 	object: 'vantage.easy', method: 'set_campus',
 	params: ['campus_mode', 'ua3f_mode', 'ua3f_ua', 'ua3f_bypass443', 'nft_ttl', 'nft_tcpts', 'nft_ipid'],
@@ -57,7 +57,7 @@ const callSetCampus = rpc.declare({
 });
 const callSetWatchdog = rpc.declare({ object: 'vantage.easy', method: 'set_watchdog', params: ['enabled'], expect: {} });
 const callSetNat = rpc.declare({ object: 'vantage.easy', method: 'set_nat', params: ['hnat_enabled', 'flow_sw', 'fullcone'], expect: {} });
-const callSetMac = rpc.declare({ object: 'vantage.easy', method: 'set_mac_clone', params: ['wan_mac', 'wan_hostname', 'wan_sendcid'], expect: {} });
+const callSetMac = rpc.declare({ object: 'vantage.easy', method: 'set_mac_clone', params: ['iface', 'wan_mac', 'wan_hostname', 'wan_sendcid'], expect: {} });
 const callSetDp = rpc.declare({
 	object: 'vantage.easy', method: 'set_dnsproxy',
 	params: ['enabled', 'upstream', 'bootstrap', 'filter_aaaa', 'allservers'],
@@ -68,7 +68,7 @@ const callSetPw2 = rpc.declare({ object: 'vantage.easy', method: 'set_passwall2'
 const callSetHosts = rpc.declare({ object: 'vantage.easy', method: 'set_hosts', params: ['action', 'name', 'ip', 'idx'], expect: {} });
 const callSetWifi = rpc.declare({
 	object: 'vantage.easy', method: 'set_wifi',
-	params: ['w24_disabled', 'w24_ssid', 'w24_key', 'w5_disabled', 'w5_ssid', 'w5_key', 'w5_channel'],
+	params: ['w24_disabled', 'w24_ssid', 'w24_key', 'w5_disabled', 'w5_ssid', 'w5_key', 'w5_channel', 'w5b_disabled', 'w5b_ssid', 'w5b_key'],
 	expect: {}
 });
 const callSetFan = rpc.declare({ object: 'vantage.easy', method: 'set_fan', params: ['preset', 'manual_speed', 'night_enabled'], expect: {} });
@@ -163,7 +163,6 @@ function makeToggleSwitch(checked, onChange) {
 function createDualEnginePanel(d) {
 	let dpOn = d.dp_enabled === '1';
 	let pwOn = d.pw_enabled === '1';
-	if (dpOn && pwOn) dpOn = false;
 
 	const statusBadge = E('span', { class: 've-badge' }, '');
 	const cardDp = E('div', { class: 've-toggle-card' });
@@ -176,9 +175,12 @@ function createDualEnginePanel(d) {
 		swPw.inp.checked = pwOn;
 		cardDp.className = 've-toggle-card' + (dpOn ? ' on' : '');
 		cardPw.className = 've-toggle-card' + (pwOn ? ' on' : '');
-		if (dpOn) {
+		if (dpOn && pwOn) {
 			statusBadge.className = 've-badge ok';
-			statusBadge.textContent = '待生效：加密 DNS';
+			statusBadge.textContent = '待生效：DoH (8网段) + PassWall2 (9网段) 并存';
+		} else if (dpOn) {
+			statusBadge.className = 've-badge ok';
+			statusBadge.textContent = '待生效：加密 DNS (Dnsproxy)';
 		} else if (pwOn) {
 			statusBadge.className = 've-badge ok';
 			statusBadge.textContent = '待生效：PassWall2 代理';
@@ -190,24 +192,22 @@ function createDualEnginePanel(d) {
 
 	swDp = makeToggleSwitch(dpOn, (val) => {
 		dpOn = val;
-		if (dpOn) pwOn = false;
 		syncUi();
 	});
 	swPw = makeToggleSwitch(pwOn, (val) => {
 		pwOn = val;
-		if (pwOn) dpOn = false;
 		syncUi();
 	});
 
 	cardDp.appendChild(E('div', {}, [
-		E('strong', {}, '加密 DNS (Dnsproxy)'),
-		E('div', { class: 've-sub' }, '本地 DoH 解析，与代理互斥')
+		E('strong', {}, '加密 DNS (Dnsproxy #5453)'),
+		E('div', { class: 've-sub' }, '8 网段直连 DoH，可与 PassWall2 并存')
 	]));
 	cardDp.appendChild(swDp.lbl);
 
 	cardPw.appendChild(E('div', {}, [
 		E('strong', {}, '代理加速 (PassWall2)'),
-		E('div', { class: 've-sub' }, '按规则分流，与加密 DNS 互斥')
+		E('div', { class: 've-sub' }, '9 网段独立分流，不抢占 8 网段')
 	]));
 	cardPw.appendChild(swPw.lbl);
 
@@ -286,6 +286,7 @@ return view.extend({
 		const dl = d.daily || {};
 
 		if (r.wanIp) r.wanIp.textContent = s.wan_ip || '--';
+		if (r.wan2Ip) r.wan2Ip.textContent = s.wan2_ip || '--';
 		if (r.wanUptime) r.wanUptime.textContent = fmtUptime(s.wan_uptime, s.wan_up === 1);
 		if (r.devStrip) r.devStrip.textContent = '活跃 ' + (s.active_clients || 0) + ' / 在线 ' + (s.online_clients || 0) + ' (租约 ' + (s.dhcp_clients || 0) + ')';
 		if (r.tempFan) r.tempFan.textContent = (dl.temp_c || '--') + '°C / ' + (dl.fan_rpm || '0') + ' RPM';
@@ -293,8 +294,10 @@ return view.extend({
 		if (r.verBadge) r.verBadge.textContent = (s.ve_version && s.ve_version !== VE_VERSION) ? (VE_VERSION + '/' + s.ve_version) : VE_VERSION;
 		if (r.modeBadge) r.modeBadge.textContent = c.campus_mode === 'ua3f' ? '内核 + UA3F' : '原生内核';
 		if (r.dnsBadge) {
-			r.dnsBadge.className = 've-badge ' + (dn.pw_enabled === '1' ? 'ok' : (dn.dp_running === 1 ? 'ok' : ''));
-			r.dnsBadge.textContent = dn.pw_enabled === '1' ? 'PassWall2' : (dn.dp_running === 1 ? 'Dnsproxy DoH' : '直连 DNS');
+			const hasDp = dn.dp_running === 1 || dn.dp_enabled === '1';
+			const hasPw = dn.pw_enabled === '1';
+			r.dnsBadge.className = 've-badge ' + ((hasDp || hasPw) ? 'ok' : '');
+			r.dnsBadge.textContent = (hasDp && hasPw) ? 'DoH + PW2' : (hasPw ? 'PassWall2' : (hasDp ? 'Dnsproxy DoH' : '直连 DNS'));
 		}
 
 		// Tab 1 in-place live updates
@@ -450,6 +453,7 @@ return view.extend({
 				E('div', { class: 've-lbl' }, '模式 / UA'),
 				E('div', { style: 'display:grid;grid-template-columns:1fr 1fr;gap:6px;' }, [uaMode, uaStr])
 			]),
+			E('div', { class: 've-warn-box', style: 'margin-top:6px;' }, '注：9 网段 (br-lan2) 因单进程 SO_MARK 路由隔离已旁路 UA3F（其余 L3/DNS/NTP/IPv6/PCDN/NAT4 规则正常生效）。'),
 			E('details', { class: 've-details-sm' }, [
 				E('summary', {}, 'UA3F 日志'),
 				uaErrBtn,
@@ -481,7 +485,7 @@ return view.extend({
 					)
 				]).then(([r1, r2]) => {
 					const msg = (r1 && r1.ok === false) ? r1.message : ((r2 && r2.ok === false) ? r2.message : '防共享与旁路防泄漏规则已保存');
-					ui.addNotification(null, E('p', {}, T( {}, T(msg))), (r1 && r1.ok === false) || (r2 && r2.ok === false) ? 'error' : 'info');
+					ui.addNotification(null, E('p', {}, T(msg)), (r1 && r1.ok === false) || (r2 && r2.ok === false) ? 'error' : 'info');
 					return refresh();
 				}).finally(() => { saveCampusBtn.disabled = false; });
 			}
@@ -513,6 +517,10 @@ return view.extend({
 		const healthPre = E('pre', { class: 've-pre' }, T(this.lastHealthText));
 		const probeBadge = E('span', { class: 've-badge ' + (this.lastProbeVerdict || ''), style: this.lastProbeVerdict ? '' : 'display:none;' }, this.lastProbeBadgeTxt || '');
 		const probePre = E('pre', { class: 've-pre', style: this.lastProbeText ? 'margin-top:8px;' : 'display:none;margin-top:8px;' }, T(this.lastProbeText || ''));
+		const probeIfSel = E('select', { class: 've-sel', style: 'width:auto;min-height:30px;padding:3px 8px;' }, [
+			E('option', { value: 'eth0' }, 'eth0 (WAN1)'),
+			E('option', { value: 'vwan0' }, 'vwan0 (WAN2)')
+		]);
 		const probeBtn = E('button', {
 			type: 'button',
 			class: 'btn cbi-button',
@@ -526,7 +534,7 @@ return view.extend({
 					rem = Math.max(1, rem - 1);
 					probeBtn.textContent = '抽检中 ' + rem + 's';
 				}, 1000);
-				return callCampusP0fProbe('10').then(r => {
+				return callCampusP0fProbe('10', probeIfSel.value).then(r => {
 					const v = (r && r.verdict) || 'warn';
 					const bTxt = v === 'ok' ? '通过' : (v === 'err' ? '有暴露风险' : '注意');
 					this.lastProbeVerdict = v;
@@ -565,16 +573,23 @@ return view.extend({
 			}
 		}, '体检');
 
-		const reconnBtn = E('button', {
-			class: 'btn cbi-button',
-			click: () => {
-				reconnBtn.disabled = true;
-				return callWanReconnect().then(r => {
-					ui.addNotification(null, E('p', {}, T( {}, T((r && r.message)) || '已重连 WAN')), 'info');
-					setTimeout(() => refresh(), 3500);
-				}).finally(() => { reconnBtn.disabled = false; });
-			}
-		}, '重连 WAN');
+		const mkReconn = (iface, lbl) => {
+			const b = E('button', {
+				class: 'btn cbi-button',
+				click: () => {
+					b.disabled = true;
+					return callWanReconnect(iface).then(r => {
+						ui.addNotification(null, E('p', {}, T((r && r.message) || ('已重连 ' + lbl))), 'info');
+						setTimeout(() => refresh(), 3500);
+					}).finally(() => { b.disabled = false; });
+				}
+			}, '重连 ' + lbl);
+			return b;
+		};
+		const reconnBtn = E('span', { style: 'display:inline-flex;gap:6px;flex-wrap:wrap;' }, [
+			mkReconn('wan', 'WAN1'),
+			mkReconn('wan2', 'WAN2')
+		]);
 
 		// Watchdog
 		const wdOn = c.wd_enabled === 1;
@@ -584,7 +599,7 @@ return view.extend({
 			click: () => {
 				wdToggleBtn.disabled = true;
 				return callSetWatchdog(wdOn ? '0' : '1')
-					.then(r => { ui.addNotification(null, E('p', {}, T( {}, T((r && r.message)) || '已更新')), 'info'); return refresh(); })
+					.then(r => { ui.addNotification(null, E('p', {}, T((r && r.message) || '已更新')), 'info'); return refresh(); })
 					.finally(() => { wdToggleBtn.disabled = false; });
 			}
 		}, wdOn ? '暂停' : '开启');
@@ -614,7 +629,12 @@ return view.extend({
 			E('option', { value: '1', selected: c.fullcone === '1' ? 'selected' : null }, '开启'),
 			E('option', { value: '0', selected: c.fullcone !== '1' ? 'selected' : null }, '关闭')
 		]);
+		const macIfSel = E('select', { class: 've-sel' }, [
+			E('option', { value: 'wan' }, 'WAN1 (eth0)'),
+			E('option', { value: 'wan2' }, 'WAN2 (vwan0)')
+		]);
 		const wanMac = E('input', { class: 've-inp', value: c.wan_mac || '', placeholder: 'AA:BB:CC:DD:EE:FF' });
+		macIfSel.addEventListener('change', () => { wanMac.value = macIfSel.value === 'wan2' ? (c.wan2_mac || '') : (c.wan_mac || ''); });
 		const wanHost = E('select', { class: 've-sel' }, [
 			E('option', { value: '*', selected: c.wan_hostname === '*' ? 'selected' : null }, '隐藏 (*)'),
 			E('option', { value: 'OpenWrt', selected: c.wan_hostname !== '*' ? 'selected' : null }, '默认')
@@ -630,7 +650,7 @@ return view.extend({
 			click: () => {
 				saveNatBtn.disabled = true;
 				return callSetNat(hnatSel.value, swSel.value, fcSel.value)
-					.then(r => { ui.addNotification(null, E('p', {}, T( {}, T((r && r.message)) || '已保存')), 'info'); return refresh(); })
+					.then(r => { ui.addNotification(null, E('p', {}, T((r && r.message) || '已保存')), 'info'); return refresh(); })
 					.finally(() => { saveNatBtn.disabled = false; });
 			}
 		}, '保存 NAT');
@@ -638,8 +658,8 @@ return view.extend({
 			class: 'btn cbi-button cbi-button-apply',
 			click: () => {
 				saveMacBtn.disabled = true;
-				return callSetMac(wanMac.value, wanHost.value, wanCid.value)
-					.then(r => { ui.addNotification(null, E('p', {}, T( {}, T((r && r.message)) || '已保存')), 'info'); setTimeout(() => refresh(), 2000); })
+				return callSetMac(macIfSel.value, wanMac.value, wanHost.value, wanCid.value)
+					.then(r => { ui.addNotification(null, E('p', {}, T((r && r.message) || '已保存')), 'info'); setTimeout(() => refresh(), 2000); })
 					.finally(() => { saveMacBtn.disabled = false; });
 			}
 		}, '保存并重连 WAN');
@@ -656,6 +676,7 @@ return view.extend({
 				]),
 				E('div', { class: 've-card' }, [
 					E('div', { class: 've-title', style: 'margin-bottom:8px;' }, 'WAN 终端伪装'),
+					E('div', { class: 've-row' }, [E('div', { class: 've-lbl' }, '目标 WAN'), macIfSel]),
 					E('div', { class: 've-row' }, [E('div', { class: 've-lbl' }, 'MAC 克隆'), wanMac]),
 					E('div', { class: 've-row' }, [E('div', { class: 've-lbl' }, 'Hostname'), wanHost]),
 					E('div', { class: 've-row', style: 'margin-bottom:0;' }, [E('div', { class: 've-lbl' }, 'ClientID'), wanCid]),
@@ -760,6 +781,7 @@ return view.extend({
 						]),
 						E('div', { style: 'display:flex;align-items:center;gap:8px;' }, [
 							cWanIpSub,
+							probeIfSel,
 							probeBtn
 						])
 					]),
@@ -818,7 +840,7 @@ return view.extend({
 		svg.appendChild(pTop);
 		svg.appendChild(pBot);
 
-		const wanDnsTxt = pwOn ? 'PassWall2 内置分流 DNS' : (dpOn ? 'Dnsproxy DoH (#5453)' : '网关 ' + (s.wan_gw || '--'));
+		const wanDnsTxt = (dpOn && pwOn) ? 'DoH(8) + PW2(9)' : (pwOn ? 'PassWall2 内置分流 DNS' : (dpOn ? 'Dnsproxy DoH (#5453)' : '网关 ' + (s.wan_gw || '--')));
 		const campusTag = c.campus_mode === 'ua3f' ? 'L3 + UA3F' : '原生极速 L3';
 
 		return E('div', { class: 've-path-card' }, [
@@ -950,7 +972,7 @@ return view.extend({
 					Object.keys(modeBtnMap).forEach(k => {
 						modeBtnMap[k].className = 've-g-mode' + (k === curMode ? ' active' : '');
 					});
-					ui.addNotification(null, E('p', {}, T( {}, T(r.message || '切换失败'))), 'error');
+					ui.addNotification(null, E('p', {}, T(r.message || '切换失败')), 'error');
 					syncHint.textContent = '';
 					return;
 				}
@@ -1045,8 +1067,9 @@ return view.extend({
 				return Promise.all([callPw2CheckNet(), loadGuard()]).then(([res]) => {
 					if (res && res.ok) {
 						const cn = res.cn || {};
+						const w2 = res.wan2 || {};
 						const fg = res.foreign || {};
-						netTxt.textContent = '国内 ' + (cn.ok ? (cn.ms + 'ms') : '超时') + ' · 海外 ' + (fg.ok ? (fg.ms + 'ms') : '不通');
+						netTxt.textContent = 'W1 ' + (cn.ok ? (cn.ms + 'ms') : '断') + ' · W2 ' + (w2.ok ? (w2.ms + 'ms') : '断') + ' · 代理 ' + (fg.ok ? (fg.ms + 'ms') : '断');
 					}
 				}).finally(() => {
 					checkNetBtn.disabled = false;
@@ -1370,7 +1393,7 @@ return view.extend({
 				).then(r => {
 					if (r && r.ok === false) {
 						updateSegUI(prevMode);
-						ui.addNotification(null, E('p', {}, T( {}, T(r.message || '保存失败'))), 'error');
+						ui.addNotification(null, E('p', {}, T(r.message || '保存失败')), 'error');
 						return;
 					}
 					if (r && r.rule_id) dev.rule_id = r.rule_id;
@@ -1381,7 +1404,7 @@ return view.extend({
 					}, 3200);
 				}).catch(err => {
 					updateSegUI(prevMode);
-					ui.addNotification(null, E('p', {}, T( {}, T('保存失败：' + (err.message || err)))), 'error');
+					ui.addNotification(null, E('p', {}, T('保存失败：' + (err.message || err))), 'error');
 				}).finally(() => { if (btnEl) btnEl.disabled = false; });
 			};
 
@@ -1414,7 +1437,7 @@ return view.extend({
 					if (!dev.mac) return;
 					remBtn.disabled = true;
 					return callSetDeviceRemark(dev.mac, remInp.value.trim()).then(r => {
-						ui.addNotification(null, E('p', {}, T( {}, T((r && r.message)) || '已更新备注')), 'info');
+						ui.addNotification(null, E('p', {}, T((r && r.message) || '已更新备注')), 'info');
 						return refresh();
 					}).finally(() => { remBtn.disabled = false; });
 				}
@@ -1468,6 +1491,7 @@ return view.extend({
 						E('div', { class: 've-dev-name-row' }, [
 							E('span', { class: 've-dev-name' }, T(dev.remarks || dev.hostname || '--')),
 							E('span', { class: 've-badge ' + stCls }, stLbl),
+							dev.subnet_label ? E('span', { class: 've-badge ' + (dev.iface === 'br-lan2' ? 'info' : '') }, T(dev.subnet_label)) : '',
 							tgBadgeEl
 						]),
 						E('div', { class: 've-sub ve-mono', style: 'margin-top:3px;' }, T(metaParts.join(' · ') || '--'))
@@ -1511,7 +1535,7 @@ return view.extend({
 				hintEl.textContent = '2 秒后生效...';
 				return callSetPw2Policy(nextP).then(r => {
 					if (r && r.ok === false) {
-						ui.addNotification(null, E('p', {}, T( {}, T(r.message || '切换失败'))), 'error');
+						ui.addNotification(null, E('p', {}, T(r.message || '切换失败')), 'error');
 						return refresh();
 					}
 					panel.acl_policy = nextP;
@@ -1572,19 +1596,17 @@ return view.extend({
 			click: () => {
 				saveDpBtn.disabled = true;
 				const st = dualNet.getState();
-				let p;
-				if (st.dpOn) {
-					p = callSetDp('1', dpUp.value, dpBoot.value, dpAaaa.value, dpAlls.value);
-				} else if (st.pwOn) {
-					p = callSetDp('0', dpUp.value, dpBoot.value, dpAaaa.value, dpAlls.value)
-						.then(() => callSetPw2('1', d.pw_node || 'nil'));
-				} else {
-					p = callSetPw2('0', d.pw_node || 'nil')
-						.then(() => callSetDp('0', dpUp.value, dpBoot.value, dpAaaa.value, dpAlls.value))
-						.then(() => ({ ok: true, message: '已同时关闭 Dnsproxy 与 PassWall2，恢复系统默认直连 DNS' }));
-				}
+				const pDp = callSetDp(st.dpOn ? '1' : '0', dpUp.value, dpBoot.value, dpAaaa.value, dpAlls.value);
+				const pPw = (st.pwOn !== (d.pw_enabled === '1'))
+					? callSetPw2(st.pwOn ? '1' : '0', d.pw_node || 'nil')
+					: Promise.resolve(null);
+				const p = Promise.all([pDp, pPw]).then(([r1, r2]) => {
+					if (r1 && r1.ok === false) return r1;
+					if (r2 && r2.ok === false) return r2;
+					return { ok: true, message: '已独立保存：Dnsproxy=' + (st.dpOn ? '开' : '关') + ' · PassWall2=' + (st.pwOn ? '开' : '关') };
+				});
 				return p.then(r => {
-					ui.addNotification(null, E('p', {}, T( {}, T((r && r.message)) || '已保存')), (r && r.ok === false) ? 'error' : 'info');
+					ui.addNotification(null, E('p', {}, T((r && r.message) || '已保存')), (r && r.ok === false) ? 'error' : 'info');
 					return refresh();
 				}).finally(() => { saveDpBtn.disabled = false; });
 			}
@@ -1610,7 +1632,7 @@ return view.extend({
 				if (!hName.value.trim() || !hIp.value.trim()) return;
 				addHostBtn.disabled = true;
 				return callSetHosts('add', hName.value.trim(), hIp.value.trim(), '0')
-					.then(r => { ui.addNotification(null, E('p', {}, T( {}, T((r && r.message)) || '已添加')), 'info'); return refresh(); })
+					.then(r => { ui.addNotification(null, E('p', {}, T((r && r.message) || '已添加')), 'info'); return refresh(); })
 					.finally(() => { addHostBtn.disabled = false; });
 			}
 		}, '添加');
@@ -1882,14 +1904,21 @@ return view.extend({
 		const w5Ssid = E('input', { class: 've-inp', value: d.w5_ssid || '', placeholder: '5G SSID' });
 		const w5KeyF = makePassField(d.w5_key, '5G 密码');
 		const w5Ch = E('input', { class: 've-inp', value: d.w5_channel || 'auto', placeholder: 'auto / 36 / 44 / 149' });
+		const hasW5b = d.w5b_exists === '1';
+		const w5bDis = E('select', { class: 've-sel' }, [
+			E('option', { value: '0', selected: d.w5b_disabled !== '1' ? 'selected' : null }, '5G 副 开启'),
+			E('option', { value: '1', selected: d.w5b_disabled === '1' ? 'selected' : null }, '5G 副 关闭')
+		]);
+		const w5bSsid = E('input', { class: 've-inp', value: d.w5b_ssid || '', placeholder: '5G 副 SSID (vwan_MT7993_1_2)' });
+		const w5bKeyF = makePassField(d.w5b_key, '5G 副 密码');
 
 		const quick24Btn = E('button', {
 			class: 'btn cbi-button ' + (is24On ? '' : 'cbi-button-apply'),
 			click: () => {
 				quick24Btn.disabled = true;
 				const nextDis = is24On ? '1' : '0';
-				return callSetWifi(nextDis, w24Ssid.value, w24KeyF.inp.value, w5Dis.value, w5Ssid.value, w5KeyF.inp.value, w5Ch.value)
-					.then(r => { ui.addNotification(null, E('p', {}, T( {}, T((r && r.message)) || '已切换 2.4G')), 'info'); return refresh(); })
+				return callSetWifi(nextDis, w24Ssid.value, w24KeyF.inp.value, w5Dis.value, w5Ssid.value, w5KeyF.inp.value, w5Ch.value, hasW5b ? w5bDis.value : '', hasW5b ? w5bSsid.value : '', hasW5b ? w5bKeyF.inp.value : '')
+					.then(r => { ui.addNotification(null, E('p', {}, T((r && r.message) || '已切换 2.4G')), 'info'); return refresh(); })
 					.finally(() => { quick24Btn.disabled = false; });
 			}
 		}, is24On ? '关闭 2.4G' : '开启 2.4G');
@@ -1898,8 +1927,8 @@ return view.extend({
 			class: 'btn cbi-button cbi-button-apply',
 			click: () => {
 				saveWifiBtn.disabled = true;
-				return callSetWifi(d.w24_disabled || '0', w24Ssid.value, w24KeyF.inp.value, w5Dis.value, w5Ssid.value, w5KeyF.inp.value, w5Ch.value)
-					.then(r => { ui.addNotification(null, E('p', {}, T( {}, T((r && r.message)) || '已保存')), 'info'); return refresh(); })
+				return callSetWifi(d.w24_disabled || '0', w24Ssid.value, w24KeyF.inp.value, w5Dis.value, w5Ssid.value, w5KeyF.inp.value, w5Ch.value, hasW5b ? w5bDis.value : '', hasW5b ? w5bSsid.value : '', hasW5b ? w5bKeyF.inp.value : '')
+					.then(r => { ui.addNotification(null, E('p', {}, T((r && r.message) || '已保存')), 'info'); return refresh(); })
 					.finally(() => { saveWifiBtn.disabled = false; });
 			}
 		}, '保存并重载 Wi-Fi');
@@ -1922,7 +1951,7 @@ return view.extend({
 			click: () => {
 				saveFanBtn.disabled = true;
 				return callSetFan(fanPreset.value, fanManual.value, fanNight.value)
-					.then(r => { ui.addNotification(null, E('p', {}, T( {}, T((r && r.message)) || '已保存')), 'info'); return refresh(); })
+					.then(r => { ui.addNotification(null, E('p', {}, T((r && r.message) || '已保存')), 'info'); return refresh(); })
 					.finally(() => { saveFanBtn.disabled = false; });
 			}
 		}, '保存风扇策略');
@@ -1932,7 +1961,7 @@ return view.extend({
 			click: () => {
 				ledBtn.disabled = true;
 				return callToggleLed(d.led_on === 1 ? '0' : '1')
-					.then(r => { ui.addNotification(null, E('p', {}, T( {}, T((r && r.message)) || '已切换')), 'info'); return refresh(); })
+					.then(r => { ui.addNotification(null, E('p', {}, T((r && r.message) || '已切换')), 'info'); return refresh(); })
 					.finally(() => { ledBtn.disabled = false; });
 			}
 		}, d.led_on === 1 ? '关闭指示灯' : '开启指示灯');
@@ -1994,6 +2023,9 @@ return view.extend({
 					E('div', { class: 've-row' }, [E('div', { class: 've-lbl' }, '5G SSID'), w5Ssid]),
 					E('div', { class: 've-row' }, [E('div', { class: 've-lbl' }, '5G 密码'), w5KeyF.wrap]),
 					E('div', { class: 've-row' }, [E('div', { class: 've-lbl' }, '5G 信道'), w5Ch]),
+					hasW5b ? E('div', { class: 've-row' }, [E('div', { class: 've-lbl' }, '5G 副开关'), w5bDis]) : '',
+					hasW5b ? E('div', { class: 've-row' }, [E('div', { class: 've-lbl' }, '5G 副 SSID'), w5bSsid]) : '',
+					hasW5b ? E('div', { class: 've-row' }, [E('div', { class: 've-lbl' }, '5G 副密码'), w5bKeyF.wrap]) : '',
 					E('div', { class: 've-actions' }, [saveWifiBtn])
 				]),
 
@@ -2077,16 +2109,20 @@ return view.extend({
 		const modeBadge = c.campus_mode === 'ua3f' ? '内核 + UA3F' : '原生内核';
 
 		const wanIpEl = E('strong', {}, T(s.wan_ip || '--'));
+		const wan2IpEl = E('strong', {}, T(s.wan2_ip || '--'));
 		const wanUpEl = E('strong', {}, fmtUptime(s.wan_uptime, s.wan_up === 1));
 		const devStripEl = E('strong', {}, devStrip);
 		const tempFanEl = E('strong', {}, (dl.temp_c || '--') + '°C / ' + (dl.fan_rpm || '0') + ' RPM');
 		const memStripEl = E('strong', {}, memStrip);
 		const verBadgeEl = E('span', { class: 've-badge info' }, (s.ve_version && s.ve_version !== VE_VERSION) ? (VE_VERSION + '/' + s.ve_version) : VE_VERSION);
 		const modeBadgeEl = E('span', { class: 've-badge ok' }, modeBadge);
-		const dnsBadgeEl = E('span', { class: 've-badge ' + (dn.pw_enabled === '1' ? 'ok' : (dn.dp_running === 1 ? 'ok' : '')) },
-			dn.pw_enabled === '1' ? 'PassWall2' : (dn.dp_running === 1 ? 'Dnsproxy DoH' : '直连 DNS'));
+		const topHasDp = dn.dp_running === 1 || dn.dp_enabled === '1';
+		const topHasPw = dn.pw_enabled === '1';
+		const dnsBadgeEl = E('span', { class: 've-badge ' + ((topHasDp || topHasPw) ? 'ok' : '') },
+			(topHasDp && topHasPw) ? 'DoH + PW2' : (topHasPw ? 'PassWall2' : (topHasDp ? 'Dnsproxy DoH' : '直连 DNS')));
 
 		this._liveRefs.wanIp = wanIpEl;
+		this._liveRefs.wan2Ip = wan2IpEl;
 		this._liveRefs.wanUptime = wanUpEl;
 		this._liveRefs.devStrip = devStripEl;
 		this._liveRefs.tempFan = tempFanEl;
@@ -2109,7 +2145,8 @@ return view.extend({
 		const root = E('div', { class: 've-app ve-wrap' }, [
 			E('div', { class: 've-strip' }, [
 				E('div', { class: 've-strip-items' }, [
-					E('span', { class: 've-strip-kv' }, ['WAN ', wanIpEl]),
+					E('span', { class: 've-strip-kv' }, ['WAN1 ', wanIpEl]),
+					E('span', { class: 've-strip-kv' }, ['WAN2 ', wan2IpEl]),
 					E('span', { class: 've-strip-kv' }, ['在线 ', wanUpEl]),
 					E('span', { class: 've-strip-kv', title: '活跃：近几秒有通信；在线：ARP 表已连接（含休眠）；租约：DHCP 历史分配总数' }, ['设备 ', devStripEl]),
 					E('span', { class: 've-strip-kv' }, ['温控 ', tempFanEl]),

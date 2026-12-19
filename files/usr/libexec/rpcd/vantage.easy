@@ -1,5 +1,5 @@
 #!/bin/sh
-# rpcd backend for luci-app-vantage-easy v6.4 (OpenWrt 25.12)
+# rpcd backend for luci-app-vantage-easy v6.5 (OpenWrt 25.12)
 . /usr/share/libubox/jshn.sh
 
 NFT_L3_FILE="/etc/nftables.d/90-campus-ttl.nft"
@@ -56,6 +56,18 @@ get_ua3f_sec() {
 	else echo "main"; fi
 }
 
+find_device_sec() {
+	target_dev="$1"
+	for dsec in $(uci -q show network | sed -n 's/^network\.\([^.=]*\)=device$/\1/p'); do
+		dn="$(uci -q get "network.${dsec}.name" || echo '')"
+		if [ "$dn" = "$target_dev" ]; then
+			echo "$dsec"
+			return
+		fi
+	done
+	echo ""
+}
+
 find_wifi_pair() {
 	W24_DEV="MT7993_1_1"
 	W5_DEV="MT7993_1_2"
@@ -64,6 +76,8 @@ find_wifi_pair() {
 	W5_IF="default_MT7993_1_2"
 	uci -q get "wireless.${W5_IF}" >/dev/null 2>&1 || W5_IF="@wifi-iface[1]"
 	uci -q get "wireless.${W5_DEV}" >/dev/null 2>&1 || W5_DEV="$(uci -q get "wireless.${W5_IF}.device" || echo 'MT7993_1_2')"
+	W5B_IF="vwan_MT7993_1_2"
+	uci -q get "wireless.${W5B_IF}" >/dev/null 2>&1 || W5B_IF=""
 }
 
 find_shunt_sec() {
@@ -537,18 +551,19 @@ write_ua3f_bypass443() {
 	fi
 }
 
-read_wan_runtime() {
-	wan_ip="--"
-	wan_gw=""
-	wan_up=0
-	wan_uptime=0
-	sys_uptime="$(awk '{printf "%d", $1}' /proc/uptime 2>/dev/null || echo 0)"
-	[ -z "$sys_uptime" ] && sys_uptime=0
-	wjson="$(ubus call network.interface.wan status 2>/dev/null || true)"
-	[ -z "$wjson" ] || [ "$wjson" = "{}" ] && wjson="$(ifstatus wan 2>/dev/null || echo '{}')"
+read_wan_one() {
+	_ifname="$1"
+	_pfx="$2"
+	eval "${_pfx}_ip=--"
+	eval "${_pfx}_gw="
+	eval "${_pfx}_up=0"
+	eval "${_pfx}_uptime=0"
+	wjson="$(ubus call "network.interface.${_ifname}" status 2>/dev/null || true)"
+	[ -z "$wjson" ] || [ "$wjson" = "{}" ] && wjson="$(ifstatus "$_ifname" 2>/dev/null || echo '{}')"
 	if command -v ucode >/dev/null 2>&1; then
-		eval "$(WJSON="$wjson" ucode -e '
+		eval "$(WJSON="$wjson" PFX="$_pfx" ucode -e '
 			try {
+				let pfx = getenv("PFX") || "wan";
 				let d = json(getenv("WJSON"));
 				let ip = d?.["ipv4-address"]?.[0]?.address || "--";
 				let up = d?.up ? 1 : 0;
@@ -559,35 +574,53 @@ read_wan_runtime() {
 						if (r.target == "0.0.0.0" && r.nexthop) { gw = r.nexthop; break; }
 					}
 				}
-				ip = replace(ip, /[^0-9a-fA-F.:-]/g, ""); gw = replace(gw, /[^0-9a-fA-F.:-]/g, ""); printf("wan_ip=%s\nwan_gw=%s\nwan_up=%d\nwan_uptime=%d\n", ip, gw, up, ut);
+				ip = replace(ip, /[^0-9a-fA-F.:-]/g, "");
+				gw = replace(gw, /[^0-9a-fA-F.:-]/g, "");
+				printf("%s_ip=%s\n%s_gw=%s\n%s_up=%d\n%s_uptime=%d\n", pfx, ip, pfx, gw, pfx, up, pfx, ut);
 			} catch (e) {}
 		' 2>/dev/null)"
 	fi
+}
+
+read_wan_runtime() {
+	sys_uptime="$(awk '{printf "%d", $1}' /proc/uptime 2>/dev/null || echo 0)"
+	[ -z "$sys_uptime" ] && sys_uptime=0
+	read_wan_one "wan" "wan"
+	read_wan_one "wan2" "wan2"
 	if [ -z "$wan_gw" ]; then
 		wan_gw="$(ip -4 route show default 2>/dev/null | awk '/default/ {print $3; exit}')"
 	fi
 	[ -z "$wan_gw" ] && wan_gw="--"
+	[ -z "$wan2_gw" ] && wan2_gw="--"
 }
 
 pw2_check_net_fn() {
-	tmp_cn="/tmp/ve_chk_cn_$$"
+	tmp_cn1="/tmp/ve_chk_cn1_$$"
+	tmp_cn2="/tmp/ve_chk_cn2_$$"
 	tmp_fg="/tmp/ve_chk_fg_$$"
 	(
-		out="$(curl -s -o /dev/null --connect-timeout 3 --max-time 3 -w '%{http_code} %{time_total}' 'http://connect.rom.miui.com/generate_204' 2>/dev/null || echo '000 0')"
-		printf '%s' "$out" | awk '{ printf "%d %d", $1+0, ($2+0)*1000+0.5 }' > "$tmp_cn"
+		out="$(curl -s -o /dev/null --interface eth0 --connect-timeout 3 --max-time 3 -w '%{http_code} %{time_total}' 'http://connect.rom.miui.com/generate_204' 2>/dev/null || echo '000 0')"
+		printf '%s' "$out" | awk '{ printf "%d %d", $1+0, ($2+0)*1000+0.5 }' > "$tmp_cn1"
 	) &
-	pid_cn=$!
+	pid_cn1=$!
 	(
-		out="$(curl -s -o /dev/null --connect-timeout 3 --max-time 3 -w '%{http_code} %{time_total}' 'https://www.google.com/generate_204' 2>/dev/null || echo '000 0')"
+		out="$(curl -s -o /dev/null --interface vwan0 --connect-timeout 3 --max-time 3 -w '%{http_code} %{time_total}' 'http://connect.rom.miui.com/generate_204' 2>/dev/null || echo '000 0')"
+		printf '%s' "$out" | awk '{ printf "%d %d", $1+0, ($2+0)*1000+0.5 }' > "$tmp_cn2"
+	) &
+	pid_cn2=$!
+	(
+		out="$(curl -s -o /dev/null -x socks5h://127.0.0.1:1070 --connect-timeout 3 --max-time 4 -w '%{http_code} %{time_total}' 'https://www.google.com/generate_204' 2>/dev/null || echo '000 0')"
 		printf '%s' "$out" | awk '{ printf "%d %d", $1+0, ($2+0)*1000+0.5 }' > "$tmp_fg"
 	) &
 	pid_fg=$!
-	wait "$pid_cn" 2>/dev/null || true
+	wait "$pid_cn1" 2>/dev/null || true
+	wait "$pid_cn2" 2>/dev/null || true
 	wait "$pid_fg" 2>/dev/null || true
-	cn_raw="$(cat "$tmp_cn" 2>/dev/null || echo '0 0')"
+	cn1_raw="$(cat "$tmp_cn1" 2>/dev/null || echo '0 0')"
+	cn2_raw="$(cat "$tmp_cn2" 2>/dev/null || echo '0 0')"
 	fg_raw="$(cat "$tmp_fg" 2>/dev/null || echo '0 0')"
-	rm -f "$tmp_cn" "$tmp_fg"
-	CN_RAW="$cn_raw" FG_RAW="$fg_raw" ucode -e '
+	rm -f "$tmp_cn1" "$tmp_cn2" "$tmp_fg"
+	CN1_RAW="$cn1_raw" CN2_RAW="$cn2_raw" FG_RAW="$fg_raw" ucode -e '
 		function parse_probe(raw) {
 			let p = split(trim(raw || ""), /\s+/);
 			let code = int(p[0] || "0");
@@ -597,7 +630,8 @@ pw2_check_net_fn() {
 		}
 		print(sprintf("%J", {
 			ok: true,
-			cn: parse_probe(getenv("CN_RAW")),
+			cn: parse_probe(getenv("CN1_RAW")),
+			wan2: parse_probe(getenv("CN2_RAW")),
 			foreign: parse_probe(getenv("FG_RAW"))
 		}));
 	' 2>/dev/null
@@ -761,8 +795,10 @@ read_pw2_panel() {
 		echo '{ "ok": false, "devices": [], "shunts": {}, "log_enabled": "0", "counts": {"active":0,"online":0,"leases":0} }'
 		return
 	fi
-	NEIGH_RAW="$(ip -4 neigh show dev br-lan 2>/dev/null || true)"
+	NEIGH_RAW="$(ip -4 neigh show dev br-lan 2>/dev/null | sed 's/^/br-lan /' || true)"
+	NEIGH2_RAW="$(ip -4 neigh show dev br-lan2 2>/dev/null | sed 's/^/br-lan2 /' || true)"
 	H5_RAW="$(ubus call hostapd.rai0 get_clients 2>/dev/null || echo '{}')"
+	H5B_RAW="$(ubus call hostapd.rai1 get_clients 2>/dev/null || echo '{}')"
 	H24_RAW="$(ubus call hostapd.ra0 get_clients 2>/dev/null || echo '{}')"
 	TEMP_GLOBAL_RAW="$(grep -H . /tmp/ve_temp_global_* 2>/dev/null || true)"
 	NOW_EPOCH="$(date +%s 2>/dev/null || echo 0)"
@@ -770,7 +806,7 @@ read_pw2_panel() {
 	[ -z "$BPORT" ] && BPORT="8686"
 	BSTART=$((NOW_EPOCH - 86400)); [ "$BSTART" -lt 0 ] && BSTART=0
 	BANDIX_1D_RAW="$(curl -s --max-time 1 "http://127.0.0.1:${BPORT}/api/traffic/usage/ranking?start_ms=${BSTART}000&end_ms=${NOW_EPOCH}000&network_type=wan" 2>/dev/null || true)"
-	export NEIGH_RAW H5_RAW H24_RAW TEMP_GLOBAL_RAW NOW_EPOCH DEV_NAMES_FILE BANDIX_1D_RAW
+	export NEIGH_RAW NEIGH2_RAW H5_RAW H5B_RAW H24_RAW TEMP_GLOBAL_RAW NOW_EPOCH DEV_NAMES_FILE BANDIX_1D_RAW
 	ucode -e '
 		import { open } from "fs";
 		import { cursor } from "uci";
@@ -870,6 +906,7 @@ read_pw2_panel() {
 			} catch (e) {}
 		}
 		ingest_hostapd(getenv("H5_RAW"), "5G");
+		ingest_hostapd(getenv("H5B_RAW"), "5G-2");
 		ingest_hostapd(getenv("H24_RAW"), "2.4G");
 
 		function match_wifi(mac) {
@@ -884,21 +921,27 @@ read_pw2_panel() {
 		let neighs = [];
 		let active_cnt = 0;
 		let online_cnt = 0;
-		let nraw = getenv("NEIGH_RAW") || "";
+		let nraw = (getenv("NEIGH_RAW") || "") + "\n" + (getenv("NEIGH2_RAW") || "");
+		let seen_neigh = {};
 		for (let ln in split(nraw, /\r?\n/)) {
 			let t = trim(ln);
 			if (!length(t)) continue;
 			if (index(t, "FAILED") >= 0 || index(t, "INCOMPLETE") >= 0) continue;
-			let m = match(t, /^([0-9]+\.[0-9]+\.[0-9]+\.[0-9]+)\s+lladdr\s+([0-9a-fA-F:]+)\s+([A-Z]+)/);
+			let m = match(t, /^(br-lan2?)\s+([0-9]+\.[0-9]+\.[0-9]+\.[0-9]+)\s+lladdr\s+([0-9a-fA-F:]+)\s+([A-Z]+)/);
 			if (!m) continue;
-			let ip = m[1];
-			let mac = uc(m[2]);
-			let raw_st = m[3];
+			let iface = m[1];
+			let ip = m[2];
+			let mac = uc(m[3]);
+			let raw_st = m[4];
+			let dk = iface + ":" + ip;
+			if (seen_neigh[dk]) continue;
+			seen_neigh[dk] = true;
 			let st = (raw_st == "REACHABLE" || raw_st == "DELAY" || raw_st == "PROBE") ? "active" : "stale";
 			if (st == "active") active_cnt++;
 			online_cnt++;
 			let lease = lease_by_ip[ip] || lease_by_mac[mac] || null;
 			push(neighs, {
+				iface,
 				ip,
 				mac,
 				hostname: lease ? lease.hostname : ip,
@@ -997,6 +1040,7 @@ read_pw2_panel() {
 				enabled: s.enabled == "1" ? "1" : "0",
 				rule_mode: s.mode || "",
 				sources: srcs,
+				interface: s.interface || "",
 				node: s.node || "default",
 				tcp_no_redir: s.tcp_no_redir_ports || "",
 				udp_no_redir: s.udp_no_redir_ports || ""
@@ -1019,6 +1063,15 @@ read_pw2_panel() {
 					}
 				}
 				if (hit) break;
+			}
+			if (!hit) {
+				for (let a in acls) {
+					if (length(a.sources) == 0 && a.interface && a.interface == n.iface) {
+						hit = a;
+						matched_acl[a.id] = true;
+						break;
+					}
+				}
 			}
 			let tcp_on = 1;
 			let udp_on = 1;
@@ -1043,6 +1096,8 @@ read_pw2_panel() {
 			push(devices, {
 				state: n.state,
 				online: 1,
+				iface: n.iface,
+				subnet_label: (n.iface == "br-lan2") ? "9网段代理" : "8网段直连",
 				ip: n.ip,
 				mac: n.mac,
 				hostname: n.hostname,
@@ -1267,8 +1322,13 @@ bandix_usage_fn() {
 
 	rank_raw="$(curl -s --max-time 2 "http://127.0.0.1:${bport}/api/traffic/usage/ranking?start_ms=${start_ms}&end_ms=${end_ms}&network_type=wan" 2>/dev/null || echo '')"
 	dev_raw="$(curl -s --max-time 2 "http://127.0.0.1:${bport}/api/traffic/devices" 2>/dev/null || echo '')"
-	wan_dev="$(uci -q get network.wan.device || echo eth0)"
-	[ -z "$wan_dev" ] && wan_dev="eth0"
+	req_if="$(printf '%s' "${2:-}" | tr -cd 'a-zA-Z0-9._-')"
+	if [ "$req_if" = "vwan0" ] || [ "$req_if" = "eth0" ]; then
+		wan_dev="$req_if"
+	else
+		wan_dev="$(uci -q get network.wan.device || echo eth0)"
+		[ -z "$wan_dev" ] && wan_dev="eth0"
+	fi
 	wan_dev_line="$(awk -v d="${wan_dev}:" '$1==d {print $2, $10}' /proc/net/dev 2>/dev/null || echo '0 0')"
 	wan_dev_rx="$(printf '%s' "$wan_dev_line" | awk '{print $1+0}')"
 	wan_dev_tx="$(printf '%s' "$wan_dev_line" | awk '{print $2+0}')"
@@ -1403,8 +1463,15 @@ campus_p0f_probe_fn() {
 	[ "$dur" -gt 15 ] && dur=15
 
 	read_wan_runtime
-	wan_dev="$(uci -q get network.wan.device || echo eth0)"
-	[ -z "$wan_dev" ] && wan_dev="eth0"
+	req_if="$(printf '%s' "${2:-}" | tr -cd 'a-zA-Z0-9._-')"
+	if [ "$req_if" = "vwan0" ] || [ "$req_if" = "wan2" ]; then
+		wan_dev="vwan0"
+		probe_ip="$wan2_ip"
+	else
+		wan_dev="$(uci -q get network.wan.device || echo eth0)"
+		[ -z "$wan_dev" ] && wan_dev="eth0"
+		probe_ip="$wan_ip"
+	fi
 
 	NFT_FW4_CACHE=""
 	read_nft_l3_state
@@ -1433,8 +1500,8 @@ campus_p0f_probe_fn() {
 
 	if command -v tcpdump >/dev/null 2>&1; then
 		has_td=1
-		if [ -n "$wan_ip" ] && [ "$wan_ip" != "--" ]; then
-			tcpdump -i "$wan_dev" -n -v -l -c 160 "src host $wan_ip and ip" > "$td_log" 2>/dev/null &
+		if [ -n "$probe_ip" ] && [ "$probe_ip" != "--" ]; then
+			tcpdump -i "$wan_dev" -n -v -l -c 160 "src host $probe_ip and ip" > "$td_log" 2>/dev/null &
 		else
 			tcpdump -i "$wan_dev" -n -v -l -c 160 "ip" > "$td_log" 2>/dev/null &
 		fi
@@ -1468,7 +1535,7 @@ campus_p0f_probe_fn() {
 	d_dns=$((dns1 - dns0)); [ "$d_dns" -lt 0 ] && d_dns=0
 
 	if command -v ucode >/dev/null 2>&1; then
-		DUR="$dur" WAN_DEV="$wan_dev" WAN_IP="$wan_ip" HAS_P0F="$has_p0f" HAS_TD="$has_td" \
+		DUR="$dur" WAN_DEV="$wan_dev" WAN_IP="$probe_ip" HAS_P0F="$has_p0f" HAS_TD="$has_td" \
 		P0F_LOG="$p0f_log" TD_LOG="$td_log" \
 		D_TTL="$d_ttl" D_TS="$d_ts" D_ID="$d_id" D_V6="$d_v6" D_NTP="$d_ntp" D_DNS="$d_dns" \
 		ucode -e '
@@ -1516,7 +1583,7 @@ campus_p0f_probe_fn() {
 			if (tf) {
 				let cur_df = false;
 				for (let ln = tf.read("line"); length(ln); ln = tf.read("line")) {
-					let tm = match(ln, /^[0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]+ IP .*ttl ([0-9]+)/);
+					let tm = match(ln, /ttl ([0-9]+)/);
 					if (tm) {
 						td_pkts++;
 						let tv = tm[1];
@@ -1609,7 +1676,7 @@ read_overview() {
 	read_campus_bypass_state
 	read_watchdog_state
 
-	neigh_out="$(ip -4 neigh show dev br-lan 2>/dev/null)"
+	neigh_out="$(ip -4 neigh show dev br-lan 2>/dev/null; ip -4 neigh show dev br-lan2 2>/dev/null)"
 	active_clients="$(printf '%s\n' "$neigh_out" | awk '$0 ~ /(REACHABLE|DELAY|PROBE)/ {c++} END{print c+0}')"
 	online_clients="$(printf '%s\n' "$neigh_out" | awk '$0 ~ /(REACHABLE|DELAY|PROBE|STALE)/ {c++} END{print c+0}')"
 	dhcp_clients=0
@@ -1647,7 +1714,10 @@ read_overview() {
 	flow_sw="$(uci -q get firewall.@defaults[0].flow_offloading || echo 0)"
 	flow_hw="$(uci -q get firewall.@defaults[0].flow_offloading_hw || echo 0)"
 	fullcone="$(uci -q get firewall.@defaults[0].fullcone || echo 0)"
-	wan_mac="$(uci -q get network.@device[1].macaddr || echo '')"
+	eth0_sec="$(find_device_sec eth0)"
+	vwan0_sec="$(find_device_sec vwan0)"
+	[ -n "$eth0_sec" ] && wan_mac="$(uci -q get "network.${eth0_sec}.macaddr" || echo '')" || wan_mac=""
+	[ -n "$vwan0_sec" ] && wan2_mac="$(uci -q get "network.${vwan0_sec}.macaddr" || echo '')" || wan2_mac=""
 	wan_host="$(uci -q get network.wan.hostname || echo '*')"
 	wan_sendcid="$(uci -q get network.wan.sendclientid || echo 'auto')"
 	case "$wan_sendcid" in
@@ -1677,6 +1747,14 @@ read_overview() {
 	w5_ssid="$(uci -q get "wireless.${W5_IF}.ssid" || echo '')"
 	w5_key="$(uci -q get "wireless.${W5_IF}.key" || echo '')"
 	w5_ch="$(uci -q get "wireless.${W5_DEV}.channel" || echo 'auto')"
+	w5b_dis=""
+	w5b_ssid=""
+	w5b_key=""
+	if [ -n "$W5B_IF" ]; then
+		w5b_dis="$(uci -q get "wireless.${W5B_IF}.disabled" || echo 0)"
+		w5b_ssid="$(uci -q get "wireless.${W5B_IF}.ssid" || echo '')"
+		w5b_key="$(uci -q get "wireless.${W5B_IF}.key" || echo '')"
+	fi
 
 	temp_c=0
 	for tz in /sys/class/thermal/thermal_zone1/temp /sys/class/thermal/thermal_zone0/temp; do
@@ -1719,7 +1797,7 @@ read_overview() {
 	json_init
 
 	json_add_object "summary"
-		json_add_string "ve_version" "v6.4"
+		json_add_string "ve_version" "v6.5"
 		json_add_string "router_model" "$router_model"
 		json_add_string "router_hostname" "$router_hostname"
 		json_add_string "lan_ip" "$lan_ip"
@@ -1727,6 +1805,10 @@ read_overview() {
 		json_add_string "wan_gw" "$wan_gw"
 		json_add_int "wan_up" "$wan_up"
 		json_add_int "wan_uptime" "$wan_uptime"
+		json_add_string "wan2_ip" "$wan2_ip"
+		json_add_string "wan2_gw" "$wan2_gw"
+		json_add_int "wan2_up" "$wan2_up"
+		json_add_int "wan2_uptime" "$wan2_uptime"
 		json_add_int "sys_uptime" "${sys_uptime:-0}"
 		json_add_int "active_clients" "$active_clients"
 		json_add_int "online_clients" "$online_clients"
@@ -1772,6 +1854,7 @@ read_overview() {
 		json_add_string "flow_hw" "$flow_hw"
 		json_add_string "fullcone" "$fullcone"
 		json_add_string "wan_mac" "$wan_mac"
+		json_add_string "wan2_mac" "$wan2_mac"
 		json_add_string "wan_hostname" "$wan_host"
 		json_add_string "wan_sendcid" "$wan_sendcid"
 	json_close_object
@@ -1827,6 +1910,10 @@ read_overview() {
 		json_add_string "w5_ssid" "$w5_ssid"
 		json_add_string "w5_key" "$w5_key"
 		json_add_string "w5_channel" "$w5_ch"
+		json_add_string "w5b_exists" "$( [ -n "$W5B_IF" ] && echo 1 || echo 0 )"
+		json_add_string "w5b_disabled" "$w5b_dis"
+		json_add_string "w5b_ssid" "$w5b_ssid"
+		json_add_string "w5b_key" "$w5b_key"
 		json_add_int "temp_c" "$temp_c"
 		json_add_string "fan_rpm" "$fan_rpm"
 		json_add_string "fan_pwm" "$fan_pwm"
@@ -1884,9 +1971,9 @@ case "$1" in
 	"set_pw2_shunt": { "group": "DirectFront", "action": "add", "domain": "" },
 	"set_pw2_log": { "enabled": "1" },
 	"campus_health": {},
-	"campus_p0f_probe": { "duration": "10" },
+	"campus_p0f_probe": { "duration": "10", "iface": "eth0" },
 	"bandix_usage": { "range": "1d" },
-	"wan_reconnect": {},
+	"wan_reconnect": { "iface": "wan" },
 	"set_campus": {
 		"campus_mode": "kernel",
 		"ua3f_mode": "TPROXY",
@@ -1898,14 +1985,15 @@ case "$1" in
 	},
 	"set_watchdog": { "enabled": "1" },
 	"set_nat": { "hnat_enabled": "0", "flow_sw": "0", "fullcone": "0" },
-	"set_mac_clone": { "wan_mac": "", "wan_hostname": "*", "wan_sendcid": "hardware" },
+	"set_mac_clone": { "iface": "wan", "wan_mac": "", "wan_hostname": "*", "wan_sendcid": "hardware" },
 	"set_dnsproxy": { "enabled": "1", "upstream": "", "bootstrap": "", "filter_aaaa": "0", "allservers": "0" },
 	"test_dns": { "domain": "www.baidu.com" },
 	"set_passwall2": { "enabled": "1", "node": "nil" },
 	"set_hosts": { "action": "add", "name": "", "ip": "", "idx": "0" },
 	"set_wifi": {
 		"w24_disabled": "0", "w24_ssid": "", "w24_key": "",
-		"w5_disabled": "0", "w5_ssid": "", "w5_key": "", "w5_channel": "auto"
+		"w5_disabled": "0", "w5_ssid": "", "w5_key": "", "w5_channel": "auto",
+		"w5b_disabled": "0", "w5b_ssid": "", "w5b_key": ""
 	},
 	"set_fan": { "preset": "auto", "manual_speed": "128", "night_enabled": "0" },
 	"toggle_led": { "enabled": "1" },
@@ -1981,15 +2069,7 @@ EOF
 					echo '{ "ok": false, "message": "未找到 /etc/config/passwall2" }'
 					exit 0
 				fi
-				if [ "$enabled" = "1" ] && [ -f /etc/config/dnsproxy ]; then
-					uci -q set dnsproxy.global.enabled='0' || true
-					uci -q commit dnsproxy || true
-					/etc/init.d/dnsproxy stop >/dev/null 2>&1 || true
-					uci -q del_list dhcp.@dnsmasq[0].server='127.0.0.1#5453' || true
-					uci set dhcp.@dnsmasq[0].noresolv='0'
-					uci commit dhcp
-					/etc/init.d/dnsmasq reload >/dev/null 2>&1 || true
-				fi
+				# Dual-subnet mode: NEVER stop dnsproxy or alter dhcp.@dnsmasq[0] when changing PassWall2
 				M_EN="$enabled" M_MODE="$mode" M_NODE="$node" ucode -e '
 					import { cursor } from "uci";
 					let c = cursor();
@@ -2069,18 +2149,22 @@ EOF
 					c.set("passwall2", "@global[0]", "enabled", en);
 					c.set("passwall2", "@global[0]", "acl_enable", "1");
 
-					let mode_lbl = "大陆白名单（国内内核直连）";
+					// Dual-subnet guard: keep br-lan (192.168.8.x) & router localhost strictly direct
+					c.set("passwall2", "@global[0]", "localhost_proxy", "0");
+					c.set("passwall2", "@global[0]", "client_proxy", "0");
+					let has_lan2 = !!c.get("passwall2", "lan2_proxy");
+					let mode_lbl = "9 网段大陆白名单（8 网段隔离直连）";
 					if (mode == "global") {
-						mode_lbl = "全局代理（临时排障）";
-						c.set("passwall2", "@global[0]", "client_proxy", "1");
+						mode_lbl = "9 网段全局代理（8 网段隔离直连）";
 						if (active_node) c.set("passwall2", "@global[0]", "node", active_node);
+						if (has_lan2 && active_node) { c.set("passwall2", "lan2_proxy", "enabled", "1"); c.set("passwall2", "lan2_proxy", "mode", "1"); c.set("passwall2", "lan2_proxy", "node", active_node); }
 					} else if (mode == "device_whitelist") {
-						mode_lbl = "仅指定设备代理（最隐蔽）";
-						c.set("passwall2", "@global[0]", "client_proxy", "0");
+						mode_lbl = "仅指定设备代理（双网段白名单）";
 						c.set("passwall2", "@global[0]", "node", shunt_id);
+						if (has_lan2) { c.set("passwall2", "lan2_proxy", "enabled", "0"); }
 					} else {
-						c.set("passwall2", "@global[0]", "client_proxy", "1");
 						c.set("passwall2", "@global[0]", "node", shunt_id);
+						if (has_lan2) { c.set("passwall2", "lan2_proxy", "enabled", "1"); c.set("passwall2", "lan2_proxy", "mode", "2"); c.set("passwall2", "lan2_proxy", "node", "default"); }
 					}
 					c.commit("passwall2");
 					let msg = (en == "1")
@@ -2097,13 +2181,16 @@ EOF
 					exit 0
 				fi
 				uci set passwall2.@global[0].acl_enable='1'
+				uci set passwall2.@global[0].localhost_proxy='0'
+				uci set passwall2.@global[0].client_proxy='0'
 				if [ "$policy" = "whitelist" ]; then
-					uci set passwall2.@global[0].client_proxy='0'
-					msg="已切换为【白名单模式】：默认全部设备直连，仅手动设为分流/全局的设备走代理"
+					uci -q set passwall2.lan2_proxy.enabled='0' || true
+					msg="已切换为【严格白名单】：8/9 网段均默认直连，仅手动指定的设备走代理"
 				else
 					policy="blacklist"
-					uci set passwall2.@global[0].client_proxy='1'
-					msg="已切换为【黑名单模式】：默认设备走分流代理，仅手动设为直连的设备跳过代理"
+					uci -q set passwall2.lan2_proxy.enabled='1' || true
+					uci -q set passwall2.lan2_proxy.mode='2' || true
+					msg="已启用【9 网段整段分流】：仅 br-lan2 默认走分流，br-lan (8 网段) 始终隔离直连"
 				fi
 				uci commit passwall2
 				schedule_pw2_restart
@@ -2132,7 +2219,8 @@ EOF
 				safe_src="$(sanitize_host "$source")"
 				safe_rem="$(printf '%s' "${remarks:-$safe_src}" | tr -cd 'a-zA-Z0-9._ -' | head -c 48)"
 
-				res_json="$(SEC="$sec" SRC="$safe_src" REM="$safe_rem" MODE="$mode" NODE="$node" TCP_ON="${tcp_on:-1}" UDP_ON="${udp_on:-1}" ucode -e '
+				neigh2_acl="$(ip -4 neigh show dev br-lan2 2>/dev/null || true)"
+				res_json="$(SEC="$sec" SRC="$safe_src" REM="$safe_rem" MODE="$mode" NODE="$node" TCP_ON="${tcp_on:-1}" UDP_ON="${udp_on:-1}" NEIGH2_ACL="$neigh2_acl" ucode -e '
 					import { cursor } from "uci";
 					let c = cursor();
 					let sec = getenv("SEC") || "";
@@ -2211,7 +2299,9 @@ EOF
 							sec = c.add("passwall2", "acl_rule");
 							c.set("passwall2", sec, "remarks", rem);
 							if (src) c.set("passwall2", sec, "sources", [ src ]);
-							c.set("passwall2", sec, "interface", "br-lan");
+							let n2uc = uc(getenv("NEIGH2_ACL") || "");
+							let auto_if = (index(src, "192.168.9.") == 0 || (src && index(n2uc, uc(src)) >= 0)) ? "br-lan2" : "br-lan";
+							c.set("passwall2", sec, "interface", auto_if);
 						}
 						c.set("passwall2", sec, "enabled", "1");
 						if (mode == "direct") {
@@ -2452,7 +2542,8 @@ EOF
 				;;
 			campus_p0f_probe)
 				json_get_var duration duration
-				campus_p0f_probe_fn "${duration:-10}"
+				json_get_var iface iface
+				campus_p0f_probe_fn "${duration:-10}" "${iface:-}"
 				;;
 			campus_health)
 				read_wan_runtime
@@ -2492,10 +2583,13 @@ EOF
 				json_dump
 				;;
 			wan_reconnect)
-				ifdown wan >/dev/null 2>&1 || true
+				json_get_var iface iface
+				target_if="wan"
+				[ "$iface" = "wan2" ] && target_if="wan2"
+				ifdown "$target_if" >/dev/null 2>&1 || true
 				sleep 1
-				ifup wan >/dev/null 2>&1 &
-				echo '{ "ok": true, "message": "已下发 ifup wan 重连换 IP，约 3–5 秒自动获取新地址" }'
+				ifup "$target_if" >/dev/null 2>&1 </dev/null &
+				echo '{ "ok": true, "message": "已下发 ifup '"$target_if"' 重连换 IP，约 3–5 秒自动获取新地址" }'
 				;;
 			set_campus)
 				json_get_var campus_mode campus_mode
@@ -2597,24 +2691,36 @@ EOF
 				echo '{ "ok": true, "message": "MTK HNAT (持久化) 与 FullCone 已更新" }'
 				;;
 			set_mac_clone)
+				json_get_var iface iface
 				json_get_var wan_mac wan_mac
 				json_get_var wan_hostname wan_hostname
 				json_get_var wan_sendcid wan_sendcid
+				target_if="wan"
+				target_dev="eth0"
+				if [ "$iface" = "wan2" ]; then
+					target_if="wan2"
+					target_dev="vwan0"
+				fi
+				dev_sec="$(find_device_sec "$target_dev")"
+				if [ -z "$dev_sec" ]; then
+					echo '{ "ok": false, "message": "未找到 '"$target_dev"' 对应的 network device 配置段" }'
+					exit 0
+				fi
 				clean_mac="$(sanitize_mac "$wan_mac")"
 				if [ -n "$clean_mac" ]; then
-					uci set network.@device[1].macaddr="$clean_mac"
+					uci set "network.${dev_sec}.macaddr=$clean_mac"
 				else
-					uci -q delete network.@device[1].macaddr || true
+					uci -q delete "network.${dev_sec}.macaddr" || true
 				fi
-				[ -n "$wan_hostname" ] && uci set network.wan.hostname="$(sanitize_hostname "$wan_hostname")"
+				[ -n "$wan_hostname" ] && uci set "network.${target_if}.hostname=$(sanitize_hostname "$wan_hostname")"
 				case "$wan_sendcid" in
 					hardware|none|auto)
-						uci set "network.wan.sendclientid=${wan_sendcid}"
+						uci set "network.${target_if}.sendclientid=${wan_sendcid}"
 						;;
 				esac
 				uci commit network
-				ifup wan >/dev/null 2>&1 &
-				echo '{ "ok": true, "message": "WAN MAC / Hostname / ClientID 已更新并执行 ifup wan" }'
+				ifup "$target_if" >/dev/null 2>&1 </dev/null &
+				echo '{ "ok": true, "message": "'"$target_if ($target_dev)"' MAC / Hostname / ClientID 已更新并重连" }'
 				;;
 			set_dnsproxy)
 				json_get_var enabled enabled
@@ -2642,11 +2748,7 @@ EOF
 				fi
 
 				if [ "$enabled" = "1" ]; then
-					if [ -f /etc/config/passwall2 ]; then
-						uci -q set passwall2.@global[0].enabled='0' || true
-						uci -q commit passwall2 || true
-						/etc/init.d/passwall2 stop >/dev/null 2>&1 || true
-					fi
+					# Dual-subnet mode: Dnsproxy (#5453) coexists with PassWall2
 					uci -q set dnsproxy.global.enabled='1' || true
 					uci -q commit dnsproxy || true
 					/etc/init.d/dnsproxy restart >/dev/null 2>&1 || true
@@ -2659,7 +2761,7 @@ EOF
 						[ -n "$allservers" ] && uci set dhcp.@dnsmasq[0].allservers="$allservers"
 						uci commit dhcp
 						/etc/init.d/dnsmasq reload >/dev/null 2>&1 &
-						echo '{ "ok": true, "message": "Dnsproxy 已确认启动，Dnsmasq (#5453) 联动生效，PassWall2 已暂停" }'
+						echo '{ "ok": true, "message": "Dnsproxy 已确认启动，Dnsmasq (#5453) 联动生效（与 PassWall2 并存）" }'
 					else
 						uci -q set dnsproxy.global.enabled='0' || true
 						uci -q commit dnsproxy || true
@@ -2709,15 +2811,7 @@ EOF
 			set_passwall2)
 				json_get_var enabled enabled
 				json_get_var node node
-				if [ "$enabled" = "1" ] && [ -f /etc/config/dnsproxy ]; then
-					uci -q set dnsproxy.global.enabled='0' || true
-					uci -q commit dnsproxy || true
-					/etc/init.d/dnsproxy stop >/dev/null 2>&1 || true
-					uci -q del_list dhcp.@dnsmasq[0].server='127.0.0.1#5453' || true
-					uci set dhcp.@dnsmasq[0].noresolv='0'
-					uci commit dhcp
-					/etc/init.d/dnsmasq reload >/dev/null 2>&1 || true
-				fi
+				# Dual-subnet mode: PassWall2 coexists with Dnsproxy (#5453)
 				[ -n "$enabled" ] && uci set passwall2.@global[0].enabled="$enabled"
 				[ -n "$node" ] && uci set passwall2.@global[0].node="$node"
 				uci commit passwall2
@@ -2753,6 +2847,9 @@ EOF
 				json_get_var w5_ssid w5_ssid
 				json_get_var w5_key w5_key
 				json_get_var w5_channel w5_channel
+				json_get_var w5b_disabled w5b_disabled
+				json_get_var w5b_ssid w5b_ssid
+				json_get_var w5b_key w5b_key
 				find_wifi_pair
 				if uci -q get "wireless.${W24_IF}" >/dev/null 2>&1; then
 					[ -n "$w24_disabled" ] && uci set "wireless.${W24_IF}.disabled=${w24_disabled}"
@@ -2763,6 +2860,11 @@ EOF
 					[ -n "$w5_disabled" ] && uci set "wireless.${W5_IF}.disabled=${w5_disabled}"
 					[ -n "$w5_ssid" ] && uci set "wireless.${W5_IF}.ssid=${w5_ssid}"
 					[ -n "$w5_key" ] && uci set "wireless.${W5_IF}.key=${w5_key}"
+				fi
+				if [ -n "$W5B_IF" ] && uci -q get "wireless.${W5B_IF}" >/dev/null 2>&1; then
+					[ -n "$w5b_disabled" ] && uci set "wireless.${W5B_IF}.disabled=${w5b_disabled}"
+					[ -n "$w5b_ssid" ] && uci set "wireless.${W5B_IF}.ssid=${w5b_ssid}"
+					[ -n "$w5b_key" ] && uci set "wireless.${W5B_IF}.key=${w5b_key}"
 				fi
 				if uci -q get "wireless.${W5_DEV}" >/dev/null 2>&1; then
 					[ -n "$w5_channel" ] && uci set "wireless.${W5_DEV}.channel=${w5_channel}"
