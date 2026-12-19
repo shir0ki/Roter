@@ -223,7 +223,7 @@ function createDualEnginePanel(d) {
 }
 
 function makePassField(val, placeholder) {
-	const inp = E('input', { class: 've-inp', type: 'password', value: val || '', placeholder: placeholder || '' });
+	const inp = E('input', { class: 've-inp', type: 'password', value: val || '', placeholder: placeholder || '', autocomplete: 'new-password', 'data-lpignore': 'true' });
 	const eye = E('button', {
 		class: 'btn cbi-button',
 		type: 'button',
@@ -1895,13 +1895,13 @@ return view.extend({
 		const is24On = d.w24_disabled !== '1';
 
 		// 1. Wi-Fi Quick Setup
-		const w24Ssid = E('input', { class: 've-inp', value: d.w24_ssid || '', placeholder: '2.4G SSID' });
+		const w24Ssid = E('input', { class: 've-inp', value: d.w24_ssid || '', placeholder: '2.4G SSID', autocomplete: 'off' });
 		const w24KeyF = makePassField(d.w24_key, '2.4G 密码');
 		const w5Dis = E('select', { class: 've-sel' }, [
 			E('option', { value: '0', selected: d.w5_disabled !== '1' ? 'selected' : null }, '5G 开启'),
 			E('option', { value: '1', selected: d.w5_disabled === '1' ? 'selected' : null }, '5G 关闭')
 		]);
-		const w5Ssid = E('input', { class: 've-inp', value: d.w5_ssid || '', placeholder: '5G SSID' });
+		const w5Ssid = E('input', { class: 've-inp', value: d.w5_ssid || '', placeholder: '5G SSID', autocomplete: 'off' });
 		const w5KeyF = makePassField(d.w5_key, '5G 密码');
 		const w5Ch = E('input', { class: 've-inp', value: d.w5_channel || 'auto', placeholder: 'auto / 36 / 44 / 149' });
 		const hasW5b = d.w5b_exists === '1';
@@ -1909,7 +1909,7 @@ return view.extend({
 			E('option', { value: '0', selected: d.w5b_disabled !== '1' ? 'selected' : null }, '5G 副 开启'),
 			E('option', { value: '1', selected: d.w5b_disabled === '1' ? 'selected' : null }, '5G 副 关闭')
 		]);
-		const w5bSsid = E('input', { class: 've-inp', value: d.w5b_ssid || '', placeholder: '5G 副 SSID (vwan_MT7993_1_2)' });
+		const w5bSsid = E('input', { class: 've-inp', value: d.w5b_ssid || '', placeholder: '5G 副 SSID (vwan_MT7993_1_2)', autocomplete: 'off' });
 		const w5bKeyF = makePassField(d.w5b_key, '5G 副 密码');
 
 		const quick24Btn = E('button', {
