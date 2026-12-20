@@ -45,12 +45,16 @@ log_msg() {
 	fi
 }
 
-# Keep UA3F HTTP-only kernel bypass rule alive (only 80/8080/8081/8888/49155 go through UA3F)
+# Keep UA3F HTTP-only kernel bypass rule alive & safe OOM score (only 80/8080/8081/8888/49155 go through UA3F)
 if pidof ua3f >/dev/null 2>&1; then
+	for p in $(pidof ua3f 2>/dev/null); do
+		[ -r "/proc/$p/oom_score_adj" ] && [ "$(cat "/proc/$p/oom_score_adj" 2>/dev/null)" -lt 0 ] 2>/dev/null && echo 300 > "/proc/$p/oom_score_adj" 2>/dev/null || true
+	done
 	UA3F_RULES="$(nft list table inet UA3F 2>/dev/null)"
 	if [ -n "$UA3F_RULES" ]; then
 		UA3F_PRE="$(printf '%s\n' "$UA3F_RULES" | awk '/chain PREROUTING/{f=1;next} /chain /{f=0} f')"
 		UA3F_OUT="$(printf '%s\n' "$UA3F_RULES" | awk '/chain OUTPUT/{f=1;next} /chain /{f=0} f')"
+		printf '%s' "$UA3F_PRE" | grep -q "0x50005732" || nft insert rule inet UA3F PREROUTING meta mark 0x50005732 counter return >/dev/null 2>&1
 		printf '%s' "$UA3F_PRE" | grep -q "80, 8080, 8081" || nft insert rule inet UA3F PREROUTING tcp dport != { 80, 8080, 8081, 8888, 49155 } counter return >/dev/null 2>&1
 		printf '%s' "$UA3F_OUT" | grep -q "80, 8080, 8081" || nft insert rule inet UA3F OUTPUT tcp dport != { 80, 8080, 8081, 8888, 49155 } counter return >/dev/null 2>&1
 	fi
