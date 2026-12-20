@@ -82,6 +82,11 @@ jobs:
             done
           fi
           make defconfig
+          # 避免 feeds/packages/lang/rust 下载过期 ci-llvm 返回 404 导致构建失败
+          if [ -f feeds/packages/lang/rust/Makefile ]; then
+            sed -i 's/download-ci-llvm=true/download-ci-llvm=false/g; s/download-ci-llvm = true/download-ci-llvm = false/g' feeds/packages/lang/rust/Makefile
+          fi
+          grep -E 'CONFIG_PACKAGE_kmod-(nft|nfnetlink)-queue=' .config || true
 
       - name: Prepare plugins and custom overlay files
         run: |
@@ -160,6 +165,7 @@ jobs:
         run: |
           mkdir -p output
           cp openwrt/bin/targets/mediatek/filogic/*gl-mt3600be* output/
+          cp openwrt/bin/targets/mediatek/filogic/packages/*queue* output/ 2>/dev/null || true
           if [ -f openwrt/bin/targets/mediatek/filogic/sha256sums ]; then
             grep -E 'gl-mt3600be' openwrt/bin/targets/mediatek/filogic/sha256sums > output/sha256sums || true
           fi
