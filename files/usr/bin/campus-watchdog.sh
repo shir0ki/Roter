@@ -1,6 +1,11 @@
 #!/bin/sh
 # Campus network blackhole detector & auto-healer (curfew, portal & conntrack-cleanup aware)
 [ "$(uci -q get vantage.campus.enabled 2>/dev/null || echo 1)" = "0" ] && exit 0
+LOCK="/tmp/campus-watchdog.lock"
+if ! mkdir "$LOCK" 2>/dev/null; then
+	exit 0
+fi
+trap 'rmdir "$LOCK" 2>/dev/null || true' EXIT INT TERM
 LOG="/tmp/campus-watchdog.log"
 PERSIST_LOG="/etc/log_archive/campus-watchdog.log"
 STATE="/tmp/campus-watchdog.state"
@@ -41,12 +46,14 @@ log_msg() {
 }
 
 # Keep UA3F HTTP-only kernel bypass rule alive (only 80/8080/8081/8888/49155 go through UA3F)
-UA3F_RULES="$(nft list table inet UA3F 2>/dev/null)"
-if [ -n "$UA3F_RULES" ]; then
-	UA3F_PRE="$(printf '%s\n' "$UA3F_RULES" | awk '/chain PREROUTING/{f=1;next} /chain /{f=0} f')"
-	UA3F_OUT="$(printf '%s\n' "$UA3F_RULES" | awk '/chain OUTPUT/{f=1;next} /chain /{f=0} f')"
-	printf '%s' "$UA3F_PRE" | grep -q "80, 8080, 8081" || nft insert rule inet UA3F PREROUTING tcp dport != { 80, 8080, 8081, 8888, 49155 } counter return >/dev/null 2>&1
-	printf '%s' "$UA3F_OUT" | grep -q "80, 8080, 8081" || nft insert rule inet UA3F OUTPUT tcp dport != { 80, 8080, 8081, 8888, 49155 } counter return >/dev/null 2>&1
+if pidof ua3f >/dev/null 2>&1; then
+	UA3F_RULES="$(nft list table inet UA3F 2>/dev/null)"
+	if [ -n "$UA3F_RULES" ]; then
+		UA3F_PRE="$(printf '%s\n' "$UA3F_RULES" | awk '/chain PREROUTING/{f=1;next} /chain /{f=0} f')"
+		UA3F_OUT="$(printf '%s\n' "$UA3F_RULES" | awk '/chain OUTPUT/{f=1;next} /chain /{f=0} f')"
+		printf '%s' "$UA3F_PRE" | grep -q "80, 8080, 8081" || nft insert rule inet UA3F PREROUTING tcp dport != { 80, 8080, 8081, 8888, 49155 } counter return >/dev/null 2>&1
+		printf '%s' "$UA3F_OUT" | grep -q "80, 8080, 8081" || nft insert rule inet UA3F OUTPUT tcp dport != { 80, 8080, 8081, 8888, 49155 } counter return >/dev/null 2>&1
+	fi
 fi
 
 
@@ -91,6 +98,12 @@ if [ "$cbaidu" = "200" ]; then
 	if [ "$fails" -gt 0 ] || [ "$curfew" = "1" ]; then
 		log_msg "网络恢复：百度可达 (HTTP=200，IP=${wan_ip}，已在线 $(fmt_dur "$wan_up"))"
 	fi
+	printf 'fails=0\nlast_reconn=%s\ncurfew=0\n' "$last_reconn" > "$STATE"
+	exit 0
+fi
+
+if ping -c 1 -W 2 -I "$wan_dev" 223.5.5.5 >/dev/null 2>&1; then
+	log_msg "DNS 疑似异常：域名探测失败（小米204=${c204:-000}，百度=${cbaidu:-000}），但外网 IP 223.5.5.5 可通，跳过重连"
 	printf 'fails=0\nlast_reconn=%s\ncurfew=0\n' "$last_reconn" > "$STATE"
 	exit 0
 fi
