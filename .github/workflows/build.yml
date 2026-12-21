@@ -64,6 +64,13 @@ jobs:
           echo "src-git passwall_packages https://github.com/Openwrt-Passwall/openwrt-passwall-packages.git;main" >> feeds.conf.default
           echo "src-git passwall2 https://github.com/Openwrt-Passwall/openwrt-passwall2.git;main" >> feeds.conf.default
           ./scripts/feeds update -a
+          # 升级 lang/golang 至 Go 1.27（immortalwrt/packages master），修复 xray-core 26.11.9 构建报错
+          rm -rf feeds/packages/lang/golang
+          git clone --depth=1 --filter=blob:none --sparse --branch master https://github.com/immortalwrt/packages.git /tmp/imm-pkgs-go
+          git -C /tmp/imm-pkgs-go sparse-checkout set lang/golang
+          cp -a /tmp/imm-pkgs-go/lang/golang feeds/packages/lang/golang
+          rm -rf /tmp/imm-pkgs-go
+          ./scripts/feeds update -i packages
           ./scripts/feeds install -a -f -p passwall_packages
           ./scripts/feeds install -a -f -p passwall2
           ./scripts/feeds install -a
